@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
   <link rel="stylesheet" href="./css/common.css" />
-  <link rel="stylesheet" href="./css/map.css" />
+  <link rel="stylesheet" href="./css/map.css?v=20261230d" />
 </head>
 <body>
   <!-- 초기 검색 안내 오버레이 (with-mc.com 스타일) -->
@@ -189,15 +189,16 @@
       <!-- 최근 본 상품 리스트 -->
       <div class="sidebar-content hidden" id="tab-recent-panel"></div>
 
-      <!-- 장바구니 하단 합계 & 엑셀 다운로드 -->
+      <!-- 장바구니 하단 합계 & 견적서 발송 / 엑셀 / 삭제 -->
       <div class="sidebar-footer" id="cart-footer">
         <div class="cart-total-row">
           <span>예상 합계 <small class="text-muted">(VAT 별도)</small></span>
           <span class="cart-total-amount" id="cart-total-amount">0원</span>
         </div>
         <div class="cart-actions-row">
-          <button type="button" class="btn btn-success" id="btn-export-cart-excel">📥 엑셀 다운로드</button>
-          <button type="button" class="btn btn-danger-soft" id="btn-clear-cart">전부 삭제</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-open-quote-modal" style="flex:1;">📨 견적서 발송</button>
+          <button type="button" class="btn btn-success btn-sm" id="btn-export-cart-excel" title="장바구니 엑셀(.xlsx) 다운로드">엑셀</button>
+          <button type="button" class="btn btn-danger-soft btn-sm" id="btn-clear-cart" title="장바구니 전부 삭제">삭제</button>
         </div>
       </div>
     </aside>
@@ -242,14 +243,29 @@
     </div>
   </div>
 
-  <!-- 로그인 / 회원가입 모달 -->
+  <!-- 루미노미디어 CRM 견적서 작성 · 제안서 첨부 · 발송 모달 -->
+  <div class="modal-backdrop" id="quote-modal">
+    <div class="modal-box modal-xl">
+      <div class="modal-header">
+        <h3 class="modal-title">📨 루미노미디어 견적서 · 제안서 발송</h3>
+        <button class="modal-close" data-close="quote-modal">✕</button>
+      </div>
+      <div class="modal-body" id="quote-modal-body"></div>
+      <div class="modal-footer" id="quote-modal-footer" style="flex-wrap:wrap;"></div>
+    </div>
+  </div>
+
+  <!-- 로그인 / 회원가입 모달 (루미노미디어 CRM 통합 로그인) -->
   <div class="modal-backdrop" id="auth-modal">
     <div class="modal-box modal-sm">
       <div class="modal-header">
-        <h3 class="modal-title" id="auth-modal-title">로그인</h3>
+        <h3 class="modal-title" id="auth-modal-title">루미노미디어 통합 로그인</h3>
         <button class="modal-close" data-close="auth-modal">✕</button>
       </div>
       <div class="modal-body">
+        <div class="text-sm text-muted" style="margin-bottom:12px;padding:8px 10px;background:#eff6ff;border-radius:8px;color:#1e3a8a;">
+          🔗 루미노미디어 CRM 앱과 동일한 계정으로 자동 로그인 연동됩니다.
+        </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:16px;">
           <button type="button" class="btn btn-primary btn-sm" id="btn-mode-login">로그인</button>
           <button type="button" class="btn btn-outline btn-sm" id="btn-mode-signup">회원가입</button>
@@ -275,6 +291,8 @@
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
-  <script type="module" src="./js/app.js?v=20261230b"></script>
+  <script src="./js/gmail.js"></script>
+  <script src="./js/gdrive.js"></script>
+  <script type="module" src="./js/app.js?v=20261230d"></script>
 </body>
 </html>
