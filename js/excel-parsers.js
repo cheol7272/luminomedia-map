@@ -201,7 +201,7 @@ export function parseFocusMedia(wb, mediaTypeId, geocodeCache = new Map()) {
       population: pop,
       pyeong,
       floors: cleanText(r.J),
-      device_count: null, // 판매수량/비판매수량 미표기!
+      device_count: salesQty, // 판매수량 -> 설치대수로 표시 (SFDC ID / 비판매수량은 미표기)
       device_detail: dongList ? { dong_list: dongList } : {},
       unit_price_15s: parseNumOrNull(r.O),
       monthly_price_15s: parseNumOrNull(r.P),
