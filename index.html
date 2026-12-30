@@ -124,13 +124,14 @@
         </div>
       </aside>
 
-      <!-- 우측 상단 도구 (엔진 상태 / 로드뷰 / 관리자) -->
+      <!-- 우측 상단 도구 (엔진 상태 / 로드뷰 / 장바구니 / 관리자) -->
       <div class="map-top-tools">
         <div class="engine-badge" id="engine-status-badge" title="관리자 설정에서 카카오 API 키 입력 시 카카오맵으로 전환됩니다">
           <span class="engine-dot approx" id="engine-status-dot"></span>
           <span id="engine-status-text">기본 지도 모드</span>
         </div>
         <button type="button" class="tool-pill" id="btn-toggle-roadview">🛣️ 로드뷰</button>
+        <button type="button" class="tool-pill" id="btn-top-cart-toggle">🛒 장바구니 (<span id="top-cart-count">0</span>)</button>
         <a href="./admin.html" class="tool-pill" id="btn-admin-link">⚙️ 관리자</a>
       </div>
 
@@ -141,9 +142,13 @@
       </div>
     </div>
 
-    <!-- 우측 사이드바 (with-mc.com 동일: 로그인 / 최근 본 상품 / 장바구니 + 엑셀 다운로드) -->
-    <aside class="right-sidebar" id="right-sidebar">
-      <button type="button" class="sidebar-collapse-tab" id="btn-toggle-sidebar" title="사이드바 열기/접기">▶</button>
+    <!-- 우측 사이드바 (기본 접힘: 필요할 때 우측 탭 또는 상단 장바구니 버튼으로 열기) -->
+    <aside class="right-sidebar collapsed" id="right-sidebar">
+      <button type="button" class="sidebar-collapse-tab" id="btn-toggle-sidebar" title="장바구니 · 최근 본 상품 열기/접기">
+        <span class="tab-arrow" id="sidebar-tab-arrow">◀</span>
+        <span class="tab-icon">🛒</span>
+        <span class="tab-mini-cnt" id="sidebar-mini-cnt">0</span>
+      </button>
 
       <!-- 회원 로그인/계정 영역 -->
       <div class="sidebar-auth-box" id="sidebar-auth-box">
