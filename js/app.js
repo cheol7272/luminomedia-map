@@ -1,6 +1,6 @@
 import { DEFAULT_CENTER, formatNumber, formatPrice, escapeHtml, showToast } from './config.js';
 import { sb, getCurrentUser, checkIsAdmin, fetchSiteConfig, fetchMediaTypes } from './supabase-client.js';
-import { DualMapEngine } from './map-engine.js?v=20261230g';
+import { DualMapEngine } from './map-engine.js?v=20261230i';
 import { DISTRICT_COORDS, SUB_DISTRICT_COORDS } from './korea-coords.js';
 import {
   fetchPhotoIndex,
@@ -12,7 +12,7 @@ import {
   getInstallLocationForItem,
   saveComplexInstallLocation,
 } from './drive-photos.js';
-import { openCrmQuoteModal } from './crm-quote.js?v=20261230g';
+import { openCrmQuoteModal } from './crm-quote.js?v=20261230i';
 
 const STORAGE_CART_KEY = 'admap_guest_cart_v1';
 const STORAGE_RECENT_KEY = 'admap_guest_recent_v1';
@@ -485,14 +485,6 @@ function getMedianCoord(items) {
   return { lat: lats[mid], lng: lngs[mid] };
 }
 
-function triggerCenterPinPulse() {
-  const pin = document.getElementById('map-center-pin');
-  if (!pin) return;
-  pin.classList.remove('pulse');
-  void pin.offsetWidth;
-  pin.classList.add('pulse');
-}
-
 async function executeKeywordSearch(rawKw) {
   const kw = rawKw.trim();
   state.keyword = kw;
@@ -500,16 +492,17 @@ async function executeKeywordSearch(rawKw) {
   document.getElementById('search-keyword').value = kw;
 
   if (!kw) {
+    state.engine.clearSearchMarker();
     applyFiltersAndRender();
     return;
   }
 
-  const moveAndShowAll = (lat, lng, zoom, focusKw = '') => {
+  const moveAndShowAll = (lat, lng, zoom, focusKw = '', pinLabel = '') => {
     state.keyword = ''; // 현 지도 내 모든 매체를 빠짐없이 노출!
     state.focusKeyword = focusKw;
     state._keepFocusOnNextIdle = Boolean(focusKw);
     state.engine.setCenter(lat, lng, zoom);
-    triggerCenterPinPulse();
+    state.engine.setSearchMarker(lat, lng, pinLabel || kw);
     if (state.radiusM > 0) state.radiusCenter = { lat, lng };
     applyFiltersAndRender();
     setTimeout(() => applyFiltersAndRender(), 180);
@@ -1474,6 +1467,7 @@ function bindUIEvents() {
     state.selectedBuildingType = '';
     state.radiusM = 0;
     state.radiusCenter = null;
+    state.engine.clearSearchMarker();
     state.boundsOnly = true;
     state.mediaTypes.forEach(mt => state.selectedMediaIds.add(mt.id));
     document.getElementById('search-keyword').value = '';
