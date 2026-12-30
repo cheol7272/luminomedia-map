@@ -399,6 +399,33 @@
           </div>
         </div>
 
+        <div class="card" style="border-color:#fde047;">
+          <h3 class="card-title">
+            <span>📍 현대HT 전자게시판 설치위치 직접 입력 <span class="badge badge-success" style="font-size:11px;">엑셀 재업로드 시 영구 유지</span></span>
+            <div style="display:flex;gap:6px;">
+              <input type="text" id="ht-loc-search" class="input input-sm" style="width:220px;" placeholder="현대HT 단지명·지역 검색..." />
+              <button type="button" class="btn btn-outline btn-sm" id="btn-ht-loc-search">조회</button>
+            </div>
+          </h3>
+          <p class="text-sm text-muted" style="margin-top:0;">
+            입력한 설치위치는 엑셀 테이블과 분리된 독립 테이블(<code>map_complex_notes</code>)에 단지명 키로 저장되므로, 추후 현대HT 엑셀 파일을 새로 덮어쓰기해도 그대로 유지됩니다.
+          </p>
+          <div class="table-wrap" style="max-height:380px;overflow-y:auto;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>단지명</th>
+                  <th>주소</th>
+                  <th>수량</th>
+                  <th style="min-width:280px;">설치위치 (직접 입력)</th>
+                  <th>저장</th>
+                </tr>
+              </thead>
+              <tbody id="ht-loc-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
         <div class="card">
           <h3 class="card-title">개별 단지 데이터 조회 / 삭제</h3>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
