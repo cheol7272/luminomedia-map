@@ -12,6 +12,7 @@ import {
   getInstallLocationForItem,
   saveComplexInstallLocation,
 } from './drive-photos.js';
+import { openCrmQuoteModal } from './crm-quote.js?v=20261230d';
 
 const STORAGE_CART_KEY = 'admap_guest_cart_v1';
 const STORAGE_RECENT_KEY = 'admap_guest_recent_v1';
@@ -98,10 +99,16 @@ async function bootstrap() {
     });
     updateEngineStatusBadge(mode);
 
-    // 인증 상태 로드
+    // 인증 상태 로드 (루미노미디어 CRM 앱과 동일 Supabase 세션 실시간 동기화)
     await refreshAuthState();
     sb.auth.onAuthStateChange(async () => {
       await refreshAuthState();
+    });
+    window.addEventListener('storage', async (ev) => {
+      if (ev.key && ev.key.includes('auth-token')) {
+        await refreshAuthState();
+        await loadUserLists();
+      }
     });
 
     // 매체 데이터, 구글 드라이브 설치 사진, 수기 설치위치 인덱스 병렬 로드
@@ -1267,9 +1274,17 @@ async function refreshAuthState() {
   const btnsEl = document.getElementById('auth-action-btns');
 
   if (state.user) {
-    emailEl.textContent = state.user.email;
-    roleEl.textContent = state.isAdmin ? '관리자 계정 (DB 관리 가능)' : '일반 회원 (장바구니 자동 저장)';
-    btnsEl.innerHTML = `<button type="button" class="btn btn-outline btn-xs" id="btn-logout">로그아웃</button>`;
+    let displayName = state.user.email;
+    try {
+      const { data: prof } = await sb.from('user_profiles').select('display_name, role').eq('user_id', state.user.id).maybeSingle();
+      if (prof?.display_name) displayName = `${prof.display_name} (${state.user.email})`;
+    } catch { /* ignore if profile absent */ }
+    emailEl.textContent = displayName;
+    roleEl.textContent = state.isAdmin ? '🔗 루미노미디어 CRM 연동 · 관리자' : '🔗 루미노미디어 CRM 연동 계정';
+    btnsEl.innerHTML = `
+      <a href="https://cheol7272.github.io/adflow-crm/" target="_blank" rel="noopener" class="btn btn-outline btn-xs" title="루미노미디어 CRM 열기">CRM</a>
+      <button type="button" class="btn btn-outline btn-xs" id="btn-logout">로그아웃</button>
+    `;
     document.getElementById('btn-logout').addEventListener('click', async () => {
       await sb.auth.signOut();
       showToast('로그아웃되었습니다.');
@@ -1277,7 +1292,7 @@ async function refreshAuthState() {
     });
   } else {
     emailEl.textContent = '비회원 모드';
-    roleEl.textContent = '로그인하면 장바구니가 계정에 저장됩니다';
+    roleEl.textContent = '루미노미디어 CRM 계정으로 연동 로그인';
     btnsEl.innerHTML = `<button type="button" class="btn btn-primary btn-xs" id="btn-open-auth">로그인</button>`;
     document.getElementById('btn-open-auth').addEventListener('click', () => openModal('auth-modal'));
   }
@@ -1509,7 +1524,15 @@ function bindUIEvents() {
     });
   });
 
-  // 장바구니 액션
+  // 장바구니 액션 (견적서 발송 / 엑셀 / 삭제)
+  document.getElementById('btn-open-quote-modal')?.addEventListener('click', () => {
+    openCrmQuoteModal({
+      cart: state.cart,
+      notesIndex: state.notesIndex,
+      user: state.user,
+      onNeedLogin: () => openModal('auth-modal'),
+    });
+  });
   document.getElementById('btn-export-cart-excel').addEventListener('click', exportCartToExcel);
   document.getElementById('btn-clear-cart').addEventListener('click', clearCart);
 
