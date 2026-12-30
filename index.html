@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>애드맵 (AdMap) — 옥외광고 매체 지도</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+  <link rel="stylesheet" href="./css/common.css" />
+  <link rel="stylesheet" href="./css/map.css" />
+</head>
+<body>
+  <!-- 초기 검색 안내 오버레이 (with-mc.com 스타일) -->
+  <div class="welcome-overlay" id="welcome-overlay">
+    <div class="welcome-card">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+        <span class="badge badge-info">전국 엘리베이터·아파트 옥외광고 매체 지도</span>
+        <button class="modal-close" id="btn-skip-welcome" title="바로 지도 보기">✕</button>
+      </div>
+      <h1 id="welcome-site-title">애드맵 (AdMap)</h1>
+      <p>지역명, 아파트·단지명, 주소를 검색해 설치된 광고 매체와 단가를 한눈에 비교해 보세요.</p>
+
+      <form id="welcome-search-form" class="search-input-row">
+        <input type="text" id="welcome-keyword" class="input" placeholder="예: 강남구, 송도, 래미안원베일리, 반포대로..." autocomplete="off" />
+        <button type="submit" class="btn btn-primary">매체 검색</button>
+      </form>
+
+      <div class="welcome-quick-regions">
+        <button type="button" class="quick-region-btn" data-region="강남구">강남구</button>
+        <button type="button" class="quick-region-btn" data-region="서초구">서초구</button>
+        <button type="button" class="quick-region-btn" data-region="송파구">송파구</button>
+        <button type="button" class="quick-region-btn" data-region="분당구">성남 분당</button>
+        <button type="button" class="quick-region-btn" data-region="연수구">인천 송도</button>
+        <button type="button" class="quick-region-btn" data-region="일산동구">고양 일산</button>
+        <button type="button" class="quick-region-btn" data-region="수원시">수원시</button>
+        <button type="button" class="quick-region-btn" data-region="광명시">광명시</button>
+      </div>
+
+      <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+        <div id="welcome-media-badges" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-welcome-browse">전체 지도 둘러보기 →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 메인 앱 레이아웃 -->
+  <div class="app-shell">
+    <!-- 지도 + 로드뷰 스테이지 -->
+    <div class="map-stage" id="map-stage">
+      <div id="map-container"></div>
+      <div id="roadview-container"></div>
+
+      <!-- 좌측 상단 플로팅 검색/필터 카드 -->
+      <aside class="search-panel" id="search-panel">
+        <div class="search-panel-header">
+          <div class="brand-wrap">
+            <div class="brand-logo">AD</div>
+            <div>
+              <div class="brand-title" id="panel-site-name">애드맵 (AdMap)</div>
+              <div class="brand-sub" id="panel-site-sub">옥외광고 매체 통합 지도</div>
+            </div>
+          </div>
+          <button class="panel-toggle-btn" id="btn-toggle-panel" title="검색창 접기/펼치기">▲</button>
+        </div>
+
+        <div class="search-panel-body">
+          <!-- 키워드/주소 검색 -->
+          <div>
+            <form id="map-search-form" class="search-input-row">
+              <input type="text" id="search-keyword" class="input" placeholder="단지명, 동/구, 도로명주소 검색" autocomplete="off" />
+              <button type="submit" class="btn btn-primary btn-sm">검색</button>
+            </form>
+          </div>
+
+          <!-- 매체 선택 (동적 생성: 미디어믿, 포커스미디어, 타운보드S, 타운보드L, 현대HT + 추후 추가 매체) -->
+          <div>
+            <div class="filter-group-label">
+              <span>매체 선택</span>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-toggle-all-media">전체 선택/해제</button>
+            </div>
+            <div class="media-chips" id="media-chips"></div>
+          </div>
+
+          <!-- 건물유형 필터 -->
+          <div>
+            <div class="filter-group-label"><span>건물 유형</span></div>
+            <div class="pill-row" id="building-type-pills">
+              <button type="button" class="pill-btn active" data-btype="">전체</button>
+              <button type="button" class="pill-btn" data-btype="아파트">아파트</button>
+              <button type="button" class="pill-btn" data-btype="오피스텔">오피스텔</button>
+              <button type="button" class="pill-btn" data-btype="주상복합">주상복합</button>
+              <button type="button" class="pill-btn" data-btype="빌딩">빌딩</button>
+              <button type="button" class="pill-btn" data-btype="지식산업센터">지식산업센터</button>
+            </div>
+          </div>
+
+          <!-- 반경 검색 (with-mc.com 동일) -->
+          <div>
+            <div class="filter-group-label">
+              <span>반경 검색 (지도 중심 기준)</span>
+              <span class="text-muted" style="font-weight:500;font-size:11px;">지도 클릭 시 중심 이동</span>
+            </div>
+            <div class="pill-row" id="radius-pills">
+              <button type="button" class="pill-btn active" data-radius="0">전체</button>
+              <button type="button" class="pill-btn" data-radius="500">500m</button>
+              <button type="button" class="pill-btn" data-radius="1000">1km</button>
+              <button type="button" class="pill-btn" data-radius="2000">2km</button>
+              <button type="button" class="pill-btn" data-radius="5000">5km</button>
+            </div>
+          </div>
+
+          <!-- 검색 결과 요약 -->
+          <div class="result-summary-bar">
+            <span class="result-count"><span id="result-count-label">현 지도 내 매체</span> <strong id="result-count-num">0</strong>건</span>
+            <button type="button" class="btn btn-ghost btn-xs" id="btn-reset-filters">초기화</button>
+          </div>
+
+          <!-- 검색 결과 리스트 -->
+          <div class="search-results-list" id="search-results-list">
+            <div class="sidebar-empty" style="padding:20px;">데이터를 불러오는 중...</div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 우측 상단 도구 (엔진 상태 / 로드뷰 / 관리자) -->
+      <div class="map-top-tools">
+        <div class="engine-badge" id="engine-status-badge" title="관리자 설정에서 카카오 API 키 입력 시 카카오맵으로 전환됩니다">
+          <span class="engine-dot approx" id="engine-status-dot"></span>
+          <span id="engine-status-text">기본 지도 모드</span>
+        </div>
+        <button type="button" class="tool-pill" id="btn-toggle-roadview">🛣️ 로드뷰</button>
+        <a href="./admin.html" class="tool-pill" id="btn-admin-link">⚙️ 관리자</a>
+      </div>
+
+      <!-- 좌측 하단 홈/화면 자동검색 토글 -->
+      <div class="map-bottom-left">
+        <button type="button" class="tool-pill" id="btn-home-center">🏠 서울 중심</button>
+        <button type="button" class="tool-pill active" id="btn-search-in-bounds">🔄 현 지도 자동검색 ON</button>
+      </div>
+    </div>
+
+    <!-- 우측 사이드바 (with-mc.com 동일: 로그인 / 최근 본 상품 / 장바구니 + 엑셀 다운로드) -->
+    <aside class="right-sidebar" id="right-sidebar">
+      <button type="button" class="sidebar-collapse-tab" id="btn-toggle-sidebar" title="사이드바 열기/접기">▶</button>
+
+      <!-- 회원 로그인/계정 영역 -->
+      <div class="sidebar-auth-box" id="sidebar-auth-box">
+        <div class="auth-user-info">
+          <div class="auth-user-email" id="auth-user-email">비회원 모드</div>
+          <div class="auth-user-role" id="auth-user-role">로그인하면 장바구니가 계정에 저장됩니다</div>
+        </div>
+        <div id="auth-action-btns" style="display:flex;gap:5px;">
+          <button type="button" class="btn btn-primary btn-xs" id="btn-open-auth">로그인</button>
+        </div>
+      </div>
+
+      <!-- 탭 -->
+      <div class="sidebar-tabs">
+        <button type="button" class="sidebar-tab active" data-tab="cart">
+          장바구니 <span class="tab-count" id="cart-count-badge">0</span>
+        </button>
+        <button type="button" class="sidebar-tab" data-tab="recent">
+          최근 본 상품 <span class="tab-count" id="recent-count-badge" style="background:#64748b;">0</span>
+        </button>
+      </div>
+
+      <!-- 장바구니 리스트 -->
+      <div class="sidebar-content" id="tab-cart-panel"></div>
+
+      <!-- 최근 본 상품 리스트 -->
+      <div class="sidebar-content hidden" id="tab-recent-panel"></div>
+
+      <!-- 장바구니 하단 합계 & 엑셀 다운로드 -->
+      <div class="sidebar-footer" id="cart-footer">
+        <div class="cart-total-row">
+          <span>예상 합계 <small class="text-muted">(VAT 별도)</small></span>
+          <span class="cart-total-amount" id="cart-total-amount">0원</span>
+        </div>
+        <div class="cart-actions-row">
+          <button type="button" class="btn btn-success" id="btn-export-cart-excel">📥 엑셀 다운로드</button>
+          <button type="button" class="btn btn-danger-soft" id="btn-clear-cart">전부 삭제</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- 페이지 하단 푸터 (회사명 및 광고문의 연락처) -->
+  <footer class="site-footer" id="site-footer">
+    <span class="site-footer-company" id="footer-company-name">루미노미디어</span>
+    <span class="site-footer-divider">|</span>
+    <span class="site-footer-contact">
+      광고문의
+      <a class="site-footer-phone" id="footer-contact-phone" href="tel:1566-5872">1566-5872</a>
+    </span>
+  </footer>
+
+  <!-- 동일 좌표 중복 매체 선택 모달 -->
+  <div class="modal-backdrop" id="overlap-modal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 class="modal-title" id="overlap-modal-title">동일 위치 매체 목록</h3>
+        <button class="modal-close" data-close="overlap-modal">✕</button>
+      </div>
+      <div class="modal-body" id="overlap-modal-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-close="overlap-modal">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 매체 상세 정보 모달 -->
+  <div class="modal-backdrop" id="detail-modal">
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <h3 class="modal-title" id="detail-modal-title">매체 상세 정보</h3>
+        <button class="modal-close" data-close="detail-modal">✕</button>
+      </div>
+      <div class="modal-body" id="detail-modal-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" id="btn-detail-roadview">🛣️ 로드뷰 보기</button>
+        <button type="button" class="btn btn-primary" id="btn-detail-add-cart">🛒 장바구니 담기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 로그인 / 회원가입 모달 -->
+  <div class="modal-backdrop" id="auth-modal">
+    <div class="modal-box modal-sm">
+      <div class="modal-header">
+        <h3 class="modal-title" id="auth-modal-title">로그인</h3>
+        <button class="modal-close" data-close="auth-modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:16px;">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-mode-login">로그인</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-mode-signup">회원가입</button>
+        </div>
+        <form id="auth-form" style="display:flex;flex-direction:column;gap:12px;">
+          <div>
+            <label class="filter-group-label">이메일</label>
+            <input type="email" id="auth-email" class="input" required placeholder="example@company.com" />
+          </div>
+          <div>
+            <label class="filter-group-label">비밀번호</label>
+            <input type="password" id="auth-password" class="input" required minlength="6" placeholder="6자 이상 입력" />
+          </div>
+          <div id="auth-error-msg" class="text-sm" style="color:var(--danger);display:none;"></div>
+          <button type="submit" class="btn btn-primary" id="btn-auth-submit">로그인</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- 외부 SDK (CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
