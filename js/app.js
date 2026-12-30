@@ -749,18 +749,30 @@ function openDetailModal(item) {
   const photos = getPhotosForItem(state.photoIndex, item);
   const photoSectionHtml = buildDetailPhotoSection(item, photos);
 
-  // 관리자 로그인 시 현대HT 전자게시판 설치위치 직접 입력 박스 제공
-  const htInstallLocBoxHtml = (item.media_code === 'hyundai_ht' && state.isAdmin) ? `
-    <div style="margin-top:12px;padding:12px 14px;background:#fefce8;border:1.5px solid #fde047;border-radius:10px;">
-      <div style="font-size:12.5px;font-weight:800;color:#854d0e;margin-bottom:6px;">
-        📍 현대HT 설치위치 직접 입력 <span style="font-weight:500;font-size:11.5px;">(추후 엑셀 업데이트 시에도 자동 유지)</span>
-      </div>
-      <div style="display:flex;gap:6px;">
-        <input type="text" id="detail-ht-install-loc" class="input input-sm" value="${escapeHtml(customInstallLoc)}" placeholder="예: 엘리베이터 내부 매립형 / 각 동 1층 로비 게시판" />
-        <button type="button" class="btn btn-primary btn-sm" id="btn-save-ht-install-loc">저장</button>
-      </div>
-    </div>
-  ` : '';
+  // 현대HT 전자게시판 설치위치 직접 입력 박스 (관리자 로그인 시 바로 입력, 미로그인 시 원클릭 로그인 안내)
+  let htInstallLocBoxHtml = '';
+  if (item.media_code === 'hyundai_ht') {
+    if (state.isAdmin) {
+      htInstallLocBoxHtml = `
+        <div style="margin-top:12px;padding:12px 14px;background:#fefce8;border:1.5px solid #fde047;border-radius:10px;">
+          <div style="font-size:12.5px;font-weight:800;color:#854d0e;margin-bottom:6px;">
+            📍 현대HT 설치위치 직접 입력 <span style="font-weight:500;font-size:11.5px;">(추후 엑셀 업데이트 시에도 자동 유지)</span>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <input type="text" id="detail-ht-install-loc" class="input input-sm" value="${escapeHtml(customInstallLoc)}" placeholder="예: 엘리베이터 내부 매립형 / 각 동 1층 로비 게시판" />
+            <button type="button" class="btn btn-primary btn-sm" id="btn-save-ht-install-loc">저장</button>
+          </div>
+        </div>
+      `;
+    } else {
+      htInstallLocBoxHtml = `
+        <div style="margin-top:12px;padding:11px 14px;background:#fefce8;border:1px dashed #eab308;border-radius:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <span style="font-size:12.5px;color:#854d0e;font-weight:600;">📍 현대HT 설치위치는 관리자 로그인 후 바로 입력·저장할 수 있습니다.</span>
+          <button type="button" class="btn btn-primary btn-xs" id="btn-ht-login-to-edit">🔑 관리자 로그인</button>
+        </div>
+      `;
+    }
+  }
 
   bodyEl.innerHTML = `
     ${photoSectionHtml}
@@ -779,6 +791,14 @@ function openDetailModal(item) {
   `;
 
   bindDetailPhotoEvents(item, photos);
+
+  // 현대HT 미로그인 시 원클릭 관리자 로그인 버튼
+  document.getElementById('btn-ht-login-to-edit')?.addEventListener('click', () => {
+    setAuthMode('login');
+    const emailInput = document.getElementById('auth-email');
+    if (emailInput && !emailInput.value) emailInput.value = 'cheol7272@gmail.com';
+    openModal('auth-modal');
+  });
 
   // 현대HT 설치위치 직접 저장 이벤트
   const saveLocBtn = document.getElementById('btn-save-ht-install-loc');
@@ -1254,6 +1274,11 @@ async function refreshAuthState() {
     roleEl.textContent = '로그인하면 장바구니가 계정에 저장됩니다';
     btnsEl.innerHTML = `<button type="button" class="btn btn-primary btn-xs" id="btn-open-auth">로그인</button>`;
     document.getElementById('btn-open-auth').addEventListener('click', () => openModal('auth-modal'));
+  }
+
+  // 상세창이 열려있는 상태에서 로그인/권한이 확인되면 즉시 입력란 반영
+  if (state.activeDetailItem && document.getElementById('detail-modal')?.classList.contains('open')) {
+    openDetailModal(state.activeDetailItem);
   }
 }
 
