@@ -1,6 +1,6 @@
 import { DEFAULT_CENTER, formatNumber, formatPrice, escapeHtml, showToast } from './config.js';
 import { sb, getCurrentUser, checkIsAdmin, fetchSiteConfig, fetchMediaTypes } from './supabase-client.js';
-import { DualMapEngine } from './map-engine.js';
+import { DualMapEngine } from './map-engine.js?v=20261230g';
 import { DISTRICT_COORDS, SUB_DISTRICT_COORDS } from './korea-coords.js';
 import {
   fetchPhotoIndex,
@@ -12,7 +12,7 @@ import {
   getInstallLocationForItem,
   saveComplexInstallLocation,
 } from './drive-photos.js';
-import { openCrmQuoteModal } from './crm-quote.js?v=20261230e';
+import { openCrmQuoteModal } from './crm-quote.js?v=20261230g';
 
 const STORAGE_CART_KEY = 'admap_guest_cart_v1';
 const STORAGE_RECENT_KEY = 'admap_guest_recent_v1';
@@ -39,6 +39,7 @@ const state = {
   selectedBuildingType: '',
   keyword: '',
   focusKeyword: '',       // 방금 검색한 단지명을 리스트 최상단 우선 노출 (지도 마커는 숨기지 않음!)
+  _keepFocusOnNextIdle: false,
   radiusM: 0,
   radiusCenter: null,
   boundsOnly: true,       // 기본값 ON: 지도 이동/확대 시 현 지도 내 매체 자동 갱신
@@ -86,7 +87,11 @@ async function bootstrap() {
         if (!state.boundsOnly) return;
         clearTimeout(state._boundsTimer);
         state._boundsTimer = setTimeout(() => {
-          state.focusKeyword = '';
+          if (state._keepFocusOnNextIdle) {
+            state._keepFocusOnNextIdle = false;
+          } else {
+            state.focusKeyword = '';
+          }
           applyFiltersAndRender();
         }, 120);
       },
@@ -480,6 +485,14 @@ function getMedianCoord(items) {
   return { lat: lats[mid], lng: lngs[mid] };
 }
 
+function triggerCenterPinPulse() {
+  const pin = document.getElementById('map-center-pin');
+  if (!pin) return;
+  pin.classList.remove('pulse');
+  void pin.offsetWidth;
+  pin.classList.add('pulse');
+}
+
 async function executeKeywordSearch(rawKw) {
   const kw = rawKw.trim();
   state.keyword = kw;
@@ -494,20 +507,23 @@ async function executeKeywordSearch(rawKw) {
   const moveAndShowAll = (lat, lng, zoom, focusKw = '') => {
     state.keyword = ''; // 현 지도 내 모든 매체를 빠짐없이 노출!
     state.focusKeyword = focusKw;
+    state._keepFocusOnNextIdle = Boolean(focusKw);
     state.engine.setCenter(lat, lng, zoom);
+    triggerCenterPinPulse();
     if (state.radiusM > 0) state.radiusCenter = { lat, lng };
-    setTimeout(() => applyFiltersAndRender(), 220);
+    applyFiltersAndRender();
+    setTimeout(() => applyFiltersAndRender(), 180);
   };
 
   const kwLower = kw.toLowerCase();
   const baseKw = kw.replace(/(시|군|구|동|읍|면)$/, '');
 
-  // 0. 지하철역·터미널·학교·병원·공원·시장·도로명 등 장소성 키워드는 카카오 장소/주소 검색 최우선!
-  const isPlaceLike = /(역|터미널|공항|대학교|대학|초교|초등학교|중학교|고등학교|병원|구청|시청|군청|공원|시장|IC|JC|로\s*\d+|길\s*\d+)$/i.test(kw);
+  // 0. 지하철역·터미널·학교·병원·공원·시장·도로명·지번 주소 등 장소성 키워드는 카카오 장소/주소 검색 최우선!
+  const isPlaceLike = /(역|터미널|공항|대학교|대학|초교|초등학교|중학교|고등학교|병원|구청|시청|군청|공원|시장|IC|JC|로\s*\d+(-\d+)?|길\s*\d+(-\d+)?|(동|읍|면|리)\s*\d+(-\d+)?)$/i.test(kw);
   if (isPlaceLike) {
     const kakaoPlace = await state.engine.searchPlace(kw);
     if (kakaoPlace) {
-      moveAndShowAll(kakaoPlace.lat, kakaoPlace.lng, 13);
+      moveAndShowAll(kakaoPlace.lat, kakaoPlace.lng, 14);
       return;
     }
   }
@@ -552,10 +568,21 @@ async function executeKeywordSearch(rawKw) {
     }
   }
 
-  // 4. 특정 단지명 직접 일치 검색 → 해당 단지로 이동하되 주변 매체도 함께 노출 + 검색 단지를 목록 최상단 표시
-  const nameMatches = state.allItems.filter(it =>
-    (it.name || '').toLowerCase().includes(kwLower)
-  );
+  // 4. 특정 단지명 직접 일치 검색 → 가장 정확한 단지를 정중앙으로 이동하되 주변 매체도 함께 노출 + 검색 단지를 목록 최상단 표시
+  const kwCompact = kwLower.replace(/\s+/g, '');
+  const nameMatches = state.allItems
+    .filter(it => {
+      const n = (it.name || '').toLowerCase();
+      return n.includes(kwLower) || n.replace(/\s+/g, '').includes(kwCompact);
+    })
+    .sort((a, b) => {
+      const an = (a.name || '').toLowerCase().replace(/\s+/g, '');
+      const bn = (b.name || '').toLowerCase().replace(/\s+/g, '');
+      const aExact = an === kwCompact ? 0 : (an.startsWith(kwCompact) ? 1 : 2);
+      const bExact = bn === kwCompact ? 0 : (bn.startsWith(kwCompact) ? 1 : 2);
+      if (aExact !== bExact) return aExact - bExact;
+      return an.length - bn.length;
+    });
   if (nameMatches.length > 0) {
     const target = nameMatches[0];
     moveAndShowAll(target.lat, target.lng, nameMatches.length > 10 ? 13 : 15, kw);
