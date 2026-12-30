@@ -81,61 +81,15 @@ body {
   z-index: 1;
   background: #e5e7eb;
 }
-/* 지도 정중앙 항상 표시 검정색 핀 아이콘 */
-.map-center-pin {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 0;
-  height: 0;
-  z-index: 20;
-  pointer-events: none;
+/* 검색 위치 고정 검정색 핀 마커 (Leaflet용) */
+.search-anchor-pin-wrapper {
+  background: transparent;
+  border: none;
+  pointer-events: none !important;
 }
-.map-center-pin-svg {
-  position: absolute;
-  left: 0;
-  top: 0;
-  transform: translate(-50%, -95%);
+.search-anchor-pin-svg {
+  display: block;
   filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.38));
-}
-.map-center-pin-dot {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #111827;
-  border: 2px solid #ffffff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
-  transform: translate(-50%, -50%);
-}
-.map-center-pin-ring {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  border: 2px solid rgba(17, 24, 39, 0.55);
-  transform: translate(-50%, -50%) scale(0.4);
-  opacity: 0;
-}
-.map-center-pin.pulse .map-center-pin-svg {
-  animation: centerPinBounce 0.45s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.map-center-pin.pulse .map-center-pin-ring {
-  animation: centerPinRipple 0.7s ease-out;
-}
-@keyframes centerPinBounce {
-  0% { transform: translate(-50%, -128%); }
-  55% { transform: translate(-50%, -92%); }
-  80% { transform: translate(-50%, -102%); }
-  100% { transform: translate(-50%, -95%); }
-}
-@keyframes centerPinRipple {
-  0% { transform: translate(-50%, -50%) scale(0.45); opacity: 0.9; }
-  100% { transform: translate(-50%, -50%) scale(2.2); opacity: 0; }
 }
 #roadview-container {
   width: 0;
