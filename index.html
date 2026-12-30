@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
   <link rel="stylesheet" href="./css/common.css" />
-  <link rel="stylesheet" href="./css/map.css?v=20261230g" />
+  <link rel="stylesheet" href="./css/map.css?v=20261230h" />
 </head>
 <body>
   <!-- 초기 검색 안내 오버레이 (with-mc.com 스타일) -->
@@ -147,15 +147,18 @@
         </div>
       </aside>
 
-      <!-- 우측 상단 도구 (엔진 상태 / 로드뷰 / 장바구니 / 관리자) -->
+      <!-- 우측 상단 도구 (엔진 상태 / 로드뷰 카메라 아이콘) -->
       <div class="map-top-tools">
         <div class="engine-badge" id="engine-status-badge" title="관리자 설정에서 카카오 API 키 입력 시 카카오맵으로 전환됩니다">
           <span class="engine-dot approx" id="engine-status-dot"></span>
           <span id="engine-status-text">기본 지도 모드</span>
         </div>
-        <button type="button" class="tool-pill" id="btn-toggle-roadview">🛣️ 로드뷰</button>
-        <button type="button" class="tool-pill" id="btn-top-cart-toggle">🛒 장바구니 (<span id="top-cart-count">0</span>)</button>
-        <a href="./admin.html" class="tool-pill" id="btn-admin-link">⚙️ 관리자</a>
+        <button type="button" class="tool-pill tool-pill-icon" id="btn-toggle-roadview" title="로드뷰 보기/닫기" aria-label="로드뷰">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+            <circle cx="12" cy="13" r="4"></circle>
+          </svg>
+        </button>
       </div>
 
       <!-- 좌측 하단 홈/화면 자동검색 토글 -->
@@ -182,6 +185,11 @@
         <div id="auth-action-btns" style="display:flex;gap:5px;">
           <button type="button" class="btn btn-primary btn-xs" id="btn-open-auth">로그인</button>
         </div>
+      </div>
+
+      <!-- 관리자 메뉴 바로가기 (우측 패널 내에서 선택) -->
+      <div class="sidebar-admin-row">
+        <a href="./admin.html" class="btn btn-outline btn-xs sidebar-admin-btn" id="btn-sidebar-admin">⚙️ 관리자 메뉴</a>
       </div>
 
       <!-- 탭 -->
@@ -304,6 +312,6 @@
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
   <script src="./js/gmail.js"></script>
   <script src="./js/gdrive.js"></script>
-  <script type="module" src="./js/app.js?v=20261230g"></script>
+  <script type="module" src="./js/app.js?v=20261230h"></script>
 </body>
 </html>
