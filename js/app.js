@@ -372,6 +372,14 @@ function renderSearchResultList(items) {
 // ============================================================================
 // 키워드 / 지역 검색 이동
 // ============================================================================
+function getMedianCoord(items) {
+  const lats = items.map(i => Number(i.lat)).filter(Number.isFinite).sort((a, b) => a - b);
+  const lngs = items.map(i => Number(i.lng)).filter(Number.isFinite).sort((a, b) => a - b);
+  if (!lats.length) return null;
+  const mid = Math.floor(lats.length / 2);
+  return { lat: lats[mid], lng: lngs[mid] };
+}
+
 async function executeKeywordSearch(rawKw) {
   const kw = rawKw.trim();
   state.keyword = kw;
@@ -382,18 +390,74 @@ async function executeKeywordSearch(rawKw) {
     return;
   }
 
-  // 1. 신도시·주요 동 좌표 우선 매칭 (송도동, 배곧동, 동탄, 청라, 위례, 판교 등 — 아파트 밀집 중심 + 동 전체가 보이는 줌 13)
-  for (const [key, coords] of Object.entries(SUB_DISTRICT_COORDS)) {
-    if (kw === key || kw.includes(key) || (kw.length >= 2 && key.includes(kw))) {
+  const kwLower = kw.toLowerCase();
+  const baseKw = kw.replace(/(시|군|구|동|읍|면)$/, '');
+
+  // 1. 시/군/구 단위 검색: 실제 매체 단지들의 밀집 중심(중앙값)으로 이동 (시청/산간 공원 0건 방지!)
+  const sigunguMatches = state.allItems.filter(it => {
+    const sg = (it.region_sigungu || '').trim();
+    if (!sg) return false;
+    return sg === kw || (kw.length >= 2 && (sg.startsWith(kw) || (baseKw.length >= 2 && sg.startsWith(baseKw) && /(시|군|구)$/.test(kw))));
+  });
+  if (sigunguMatches.length >= 3 && (/(시|군|구)$/.test(kw) || sigunguMatches.some(it => it.region_sigungu === `${kw}시` || it.region_sigungu === `${kw}구`))) {
+    const center = getMedianCoord(sigunguMatches);
+    if (center) {
       state.keyword = '';
-      state.engine.setCenter(coords[0], coords[1], 13);
-      if (state.radiusM > 0) state.radiusCenter = { lat: coords[0], lng: coords[1] };
+      const zoom = /(구)$/.test(kw) ? 13 : 12; // 시/군은 넓게(12), 구는 적당히(13)
+      state.engine.setCenter(center.lat, center.lng, zoom);
+      if (state.radiusM > 0) state.radiusCenter = center;
       setTimeout(() => applyFiltersAndRender(), 200);
       return;
     }
   }
 
-  // 2. 카카오 장소/주소 검색 (카카오맵 모드일 때 — 주변 매체가 잘 보이도록 줌 13~14 적용)
+  // 2. 동/읍/면 단위 검색: 실제 해당 동 매체들의 밀집 중심(중앙값)으로 이동
+  if (/(동|읍|면)$/.test(kw)) {
+    const dongMatches = state.allItems.filter(it =>
+      (it.region_dong && it.region_dong.includes(kw)) ||
+      (it.address_road && it.address_road.includes(kw)) ||
+      (it.address_jibun && it.address_jibun.includes(kw))
+    );
+    if (dongMatches.length > 0) {
+      const center = getMedianCoord(dongMatches);
+      if (center) {
+        state.keyword = '';
+        state.engine.setCenter(center.lat, center.lng, 13);
+        if (state.radiusM > 0) state.radiusCenter = center;
+        setTimeout(() => applyFiltersAndRender(), 200);
+        return;
+      }
+    }
+  }
+
+  // 3. 신도시·주요 생활권 사전 매칭 (송도, 배곧, 동탄, 청라, 위례, 판교 등)
+  for (const [key, coords] of Object.entries(SUB_DISTRICT_COORDS)) {
+    if (kw === key || (kw.length >= 2 && key === `${kw}동`)) {
+      const subMatches = state.allItems.filter(it => it._searchBlob.includes(kwLower));
+      const center = subMatches.length >= 2 ? getMedianCoord(subMatches) : { lat: coords[0], lng: coords[1] };
+      state.keyword = '';
+      state.engine.setCenter(center.lat, center.lng, 13);
+      if (state.radiusM > 0) state.radiusCenter = center;
+      setTimeout(() => applyFiltersAndRender(), 200);
+      return;
+    }
+  }
+
+  // 4. 특정 단지명/주소 직접 일치 검색 (전국 데이터에서 찾아 정확한 건물로 이동)
+  const directMatches = state.allItems.filter(it =>
+    state.selectedMediaIds.has(it.media_type_id) &&
+    (!state.selectedBuildingType || it.building_type === state.selectedBuildingType) &&
+    it._searchBlob.includes(kwLower)
+  );
+  if (directMatches.length > 0) {
+    const target = directMatches[0];
+    state.engine.setCenter(target.lat, target.lng, directMatches.length > 10 ? 13 : 15);
+    if (state.radiusM > 0) state.radiusCenter = { lat: target.lat, lng: target.lng };
+    setTimeout(() => applyFiltersAndRender(), 200);
+    return;
+  }
+
+  // 5. 지하철역·랜드마크·일반 주소 → 카카오 장소/주소 검색
   const kakaoPlace = await state.engine.searchPlace(kw);
   if (kakaoPlace) {
     state.keyword = '';
@@ -404,32 +468,19 @@ async function executeKeywordSearch(rawKw) {
     return;
   }
 
-  // 3. 시/군/구 지역 좌표 사전 매칭
+  // 6. 시/군/구 폴백 사전
   for (const [key, coords] of Object.entries(DISTRICT_COORDS)) {
-    if (!key.includes('_') && (kw === key || kw.includes(key) || key.includes(kw))) {
+    if (!key.includes('_') && (kw === key || kw.includes(key))) {
       state.keyword = '';
-      state.engine.setCenter(coords[0], coords[1], 13);
+      state.engine.setCenter(coords[0], coords[1], 12);
       if (state.radiusM > 0) state.radiusCenter = { lat: coords[0], lng: coords[1] };
       setTimeout(() => applyFiltersAndRender(), 200);
       return;
     }
   }
 
-  // 3. 전국 데이터에서 키워드 일치 첫 항목을 찾아 지도 이동 후 표시
-  const kwLower = kw.toLowerCase();
-  const matched = state.allItems.find(it =>
-    state.selectedMediaIds.has(it.media_type_id) &&
-    (!state.selectedBuildingType || it.building_type === state.selectedBuildingType) &&
-    it._searchBlob.includes(kwLower)
-  );
-  if (matched) {
-    state.engine.setCenter(matched.lat, matched.lng, 15);
-    if (state.radiusM > 0) state.radiusCenter = { lat: matched.lat, lng: matched.lng };
-    setTimeout(() => applyFiltersAndRender(), 180);
-  } else {
-    applyFiltersAndRender();
-    showToast(`"${kw}" 검색 결과가 없습니다.`, 'warning');
-  }
+  applyFiltersAndRender();
+  showToast(`"${kw}" 검색 결과가 없습니다.`, 'warning');
 }
 
 // ============================================================================
