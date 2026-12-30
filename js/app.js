@@ -857,6 +857,10 @@ async function recordRecentView(item) {
 function renderSidebarLists() {
   document.getElementById('cart-count-badge').textContent = state.cart.length;
   document.getElementById('recent-count-badge').textContent = state.recent.length;
+  const miniCnt = document.getElementById('sidebar-mini-cnt');
+  if (miniCnt) miniCnt.textContent = state.cart.length;
+  const topCnt = document.getElementById('top-cart-count');
+  if (topCnt) topCnt.textContent = state.cart.length;
 
   // 장바구니 렌더
   const cartEl = document.getElementById('tab-cart-panel');
@@ -1182,13 +1186,19 @@ function bindUIEvents() {
   };
   document.getElementById('btn-toggle-roadview').addEventListener('click', () => toggleRoadview());
 
-  // 우측 사이드바 접기/펼치기 & 탭
-  document.getElementById('btn-toggle-sidebar').addEventListener('click', (e) => {
+  // 우측 사이드바 접기/펼치기 (기본 닫힘, 필요할 때 우측 탭 또는 상단 장바구니 버튼으로 토글)
+  const toggleRightSidebar = () => {
     const sbEl = document.getElementById('right-sidebar');
     sbEl.classList.toggle('collapsed');
-    e.currentTarget.textContent = sbEl.classList.contains('collapsed') ? '◀' : '▶';
-    setTimeout(() => state.engine.invalidateSize(), 240);
-  });
+    const isCollapsed = sbEl.classList.contains('collapsed');
+    const arrowEl = document.getElementById('sidebar-tab-arrow');
+    if (arrowEl) arrowEl.textContent = isCollapsed ? '◀' : '▶';
+    const topBtn = document.getElementById('btn-top-cart-toggle');
+    if (topBtn) topBtn.classList.toggle('active', !isCollapsed);
+    setTimeout(() => state.engine?.invalidateSize(), 240);
+  };
+  document.getElementById('btn-toggle-sidebar').addEventListener('click', toggleRightSidebar);
+  document.getElementById('btn-top-cart-toggle')?.addEventListener('click', toggleRightSidebar);
 
   document.querySelectorAll('.sidebar-tab').forEach(tab => {
     tab.addEventListener('click', () => {
