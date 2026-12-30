@@ -13,6 +13,9 @@ import {
   normalizeComplexKey,
   extractDriveFileId,
   getDriveImageUrls,
+  fetchComplexNotesIndex,
+  getInstallLocationForItem,
+  saveComplexInstallLocation,
 } from './drive-photos.js';
 
 const BUNDLED_SYNC_LIST = [
@@ -113,7 +116,10 @@ function switchSection(sec) {
   ['dashboard', 'upload', 'new-media', 'photos', 'items', 'settings'].forEach(s => {
     document.getElementById(`sec-${s}`).classList.toggle('hidden', s !== sec);
   });
-  if (sec === 'items') loadManageItems();
+  if (sec === 'items') {
+    loadManageItems();
+    loadHyundaiHTLocations();
+  }
   if (sec === 'photos') loadPhotoList();
 }
 
@@ -766,6 +772,10 @@ function populateSelects() {
   document.getElementById('items-filter-media').innerHTML = opts;
   document.getElementById('geo-media-select').innerHTML = opts;
   document.getElementById('btn-items-search').onclick = loadManageItems;
+  const htSearchBtn = document.getElementById('btn-ht-loc-search');
+  if (htSearchBtn) htSearchBtn.onclick = loadHyundaiHTLocations;
+  const htSearchInput = document.getElementById('ht-loc-search');
+  if (htSearchInput) htSearchInput.onkeydown = (e) => { if (e.key === 'Enter') loadHyundaiHTLocations(); };
 
   const photoScopeSel = document.getElementById('ph-media-scope');
   if (photoScopeSel) {
@@ -776,6 +786,77 @@ function populateSelects() {
   if (driveBtn && adminState.siteConfig?.driveFolderUrl) {
     driveBtn.href = adminState.siteConfig.driveFolderUrl;
   }
+}
+
+async function loadHyundaiHTLocations() {
+  const tbody = document.getElementById('ht-loc-tbody');
+  if (!tbody) return;
+  const kw = (document.getElementById('ht-loc-search')?.value || '').trim();
+  tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:18px;">불러오는 중...</td></tr>`;
+
+  const htType = adminState.mediaTypes.find(m => m.code === 'hyundai_ht');
+  if (!htType) {
+    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:18px;">현대HT 매체를 찾을 수 없습니다.</td></tr>`;
+    return;
+  }
+
+  let q = sb.from('map_media_items')
+    .select('id, name, address_road, device_count')
+    .eq('media_type_id', htType.id)
+    .order('name', { ascending: true })
+    .limit(300);
+  if (kw) q = q.or(`name.ilike.%${kw}%,address_road.ilike.%${kw}%,region_sigungu.ilike.%${kw}%`);
+
+  const [{ data, error }, notesIdx] = await Promise.all([q, fetchComplexNotesIndex()]);
+  if (error) {
+    tbody.innerHTML = `<tr><td colspan="5">${escapeHtml(error.message)}</td></tr>`;
+    return;
+  }
+  if (!data?.length) {
+    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:20px;color:var(--text-muted);">조회된 현대HT 단지가 없습니다.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = data.map(r => {
+    const curLoc = getInstallLocationForItem(notesIdx, { media_code: 'hyundai_ht', name: r.name });
+    return `
+      <tr>
+        <td class="font-bold">${escapeHtml(r.name)}</td>
+        <td class="text-sm text-muted">${escapeHtml(r.address_road || '-')}</td>
+        <td class="text-sm">${r.device_count ? `${r.device_count}대` : '-'}</td>
+        <td>
+          <input type="text" class="input input-sm" data-ht-loc-input="${r.id}" value="${escapeHtml(curLoc)}" placeholder="예: 엘리베이터 내부 / 1층 로비 게시판" />
+        </td>
+        <td>
+          <button type="button" class="btn btn-primary btn-xs" data-ht-loc-save="${r.id}" data-ht-name="${escapeHtml(r.name)}">저장</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  tbody.querySelectorAll('[data-ht-loc-save]').forEach(btn => {
+    const id = btn.dataset.htLocSave;
+    const complexName = btn.dataset.htName;
+    const input = tbody.querySelector(`[data-ht-loc-input="${id}"]`);
+    const doSave = async () => {
+      btn.disabled = true;
+      try {
+        await saveComplexInstallLocation({
+          mediaCode: 'hyundai_ht',
+          complexName,
+          installLocation: input.value.trim(),
+          user: adminState.user,
+        });
+        showToast(`[${complexName}] 설치위치가 저장되었습니다!`, 'success');
+      } catch (err) {
+        showToast(`저장 오류: ${err.message}`, 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    };
+    btn.addEventListener('click', doSave);
+    input?.addEventListener('keydown', (e) => { if (e.key === 'Enter') doSave(); });
+  });
 }
 
 async function loadManageItems() {
