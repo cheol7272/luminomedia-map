@@ -12,7 +12,7 @@ import {
   getInstallLocationForItem,
   saveComplexInstallLocation,
 } from './drive-photos.js';
-import { openCrmQuoteModal } from './crm-quote.js?v=20261230d';
+import { openCrmQuoteModal } from './crm-quote.js?v=20261230e';
 
 const STORAGE_CART_KEY = 'admap_guest_cart_v1';
 const STORAGE_RECENT_KEY = 'admap_guest_recent_v1';
@@ -237,7 +237,7 @@ function enrichItem(row) {
     marker_color: mt.marker_color,
     marker_text: mt.marker_text,
     marker_text_color: mt.marker_text_color,
-    price_unit: row.price_unit || mt.price_unit || '월',
+    price_unit: ((row.price_unit || mt.price_unit || '월') === '4주' ? '월' : (row.price_unit || mt.price_unit || '월')),
     _searchBlob: `${row.name || ''} ${row.region_sido || ''} ${row.region_sigungu || ''} ${row.region_dong || ''} ${row.address_road || ''} ${row.address_jibun || ''}`.toLowerCase(),
   };
 }
@@ -1138,7 +1138,7 @@ function renderSidebarLists() {
       const unitAmt = Number(item.monthly_price_15s) || 0;
       const subTotal = unitAmt * months;
       totalSum += subTotal;
-      const periodLabel = item.price_unit === '4주' ? '회(4주)' : '개월';
+      const periodLabel = '개월';
       return `
         <div class="side-card">
           <div class="side-card-top">
@@ -1229,9 +1229,9 @@ function exportCartToExcel() {
       '세대수': item.households ?? '',
       '설치대수': item.device_count ?? '',
       '설치위치': getInstallLocationForItem(state.notesIndex, item) || '',
-      '단가기준': item.price_unit,
-      '15초 단가(월/4주)': item.price_text || unitAmt,
-      '집행기간(개월/회)': months,
+      '단가기준': item.price_unit === '4주' ? '월' : item.price_unit,
+      '15초 월 단가': item.price_text || unitAmt,
+      '집행기간(개월)': months,
       '예상금액(VAT별도)': unitAmt * months,
       '비고': item.remarks || '',
     };
