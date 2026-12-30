@@ -8,7 +8,7 @@ import {
   parseHyundaiHT,
   parseCustomExcel,
   previewWorkbookSheet,
-} from './excel-parsers.js';
+} from './excel-parsers.js?v=20261230j';
 import {
   normalizeComplexKey,
   extractDriveFileId,
@@ -325,9 +325,25 @@ async function finalizeMediaUploadMeta(mediaTypeId, mediaName, filename, inserte
 // ============================================================================
 async function loadGeocodeCacheMap() {
   const map = new Map();
-  const { data } = await sb.from('map_geocode_cache').select('address_key, lat, lng').limit(20000);
-  if (data) {
-    for (const r of data) map.set(r.address_key, { lat: r.lat, lng: r.lng });
+  const pageSize = 1000;
+  let from = 0;
+  while (true) {
+    const { data, error } = await sb
+      .from('map_geocode_cache')
+      .select('address_key, lat, lng')
+      .order('address_key', { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (error) {
+      console.warn('지오코드 캐시 조회 오류:', error);
+      break;
+    }
+    if (!data || !data.length) break;
+    for (const r of data) {
+      const k = String(r.address_key || '').replace(/\s+/g, ' ').trim();
+      if (k) map.set(k, { lat: r.lat, lng: r.lng });
+    }
+    if (data.length < pageSize) break;
+    from += pageSize;
   }
   return map;
 }
@@ -491,6 +507,7 @@ async function handlePresetFileUpload(card, file) {
     }
 
     let totalRows = jobs.reduce((a, j) => a + j.items.length, 0);
+    let approxRows = jobs.reduce((a, j) => a + j.items.filter(it => it.geocode_status !== 'exact').length, 0);
     let doneAll = 0;
     for (const j of jobs) {
       await replaceMediaItemsInChunks(j.mt.id, j.items, (done) => {
@@ -505,9 +522,17 @@ async function handlePresetFileUpload(card, file) {
 
     pb.style.width = '100%';
     pp.textContent = '100%';
-    pm.textContent = `완료! 총 ${formatNumber(totalRows)}건 DB 반영됨`;
+    const cacheHits = totalRows - approxRows;
+    pm.textContent = `완료! 총 ${formatNumber(totalRows)}건 DB 반영됨 (기존 정밀좌표 자동매칭 ${formatNumber(cacheHits)}건 · 신규 변환대상 ${formatNumber(approxRows)}건)`;
     showToast(`${card.title} 엑셀 DB 반영 완료!`, 'success', 4000);
     await refreshAllData();
+    if (approxRows > 0 && adminState.siteConfig?.kakaoJsKey) {
+      if (confirm(`신규/변경된 주소 ${formatNumber(approxRows)}건이 추정 좌표로 저장되었습니다.\n지금 바로 카카오 정밀 좌표 변환을 실행할까요?`)) {
+        switchTab('settings');
+        document.getElementById('geo-media-select').value = '';
+        await startBatchKakaoGeocode();
+      }
+    }
   } catch (err) {
     console.error(err);
     pm.textContent = `오류: ${err.message}`;
@@ -980,6 +1005,12 @@ function cleanAddrForKakao(addr) {
     .replace(/,.*$/, '')
     .replace(/\s+\d+동.*$/, '')
     .replace(/\s+외\s+\d+필지.*$/, '')
+    .replace(/전남광주통합특별시/g, '광주광역시')
+    .replace(/인천광역시\s+(검단구|서해구)/g, '인천광역시 서구')
+    .replace(/인천광역시\s+영종구/g, '인천광역시 중구')
+    .replace(/경기도\s+화성시\s+(동탄구|만세구|효행구|병점구)/g, '경기도 화성시')
+    .replace(/안양동안구/g, '안양시 동안구')
+    .replace(/안양만안구/g, '안양시 만안구')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -1133,7 +1164,16 @@ async function startBatchKakaoGeocode() {
           if (st === window.kakao.maps.services.Status.OK && res.length) {
             resolve(extractMeta(res[0]));
           } else {
-            step3SigunguKeyword();
+            // 아파트명 등 뒤쪽 문자열 제거 후 순수 번지 주소로 재시도
+            const pureJibun = g.jibunClean.replace(/^(.*\s(?:산\s*)?\d+(?:-\d+)?)\s+.*$/, '$1');
+            if (pureJibun && pureJibun !== g.jibunClean) {
+              geocoder.addressSearch(pureJibun, (r2, s2) => {
+                if (s2 === window.kakao.maps.services.Status.OK && r2.length) resolve(extractMeta(r2[0]));
+                else step3SigunguKeyword();
+              });
+            } else {
+              step3SigunguKeyword();
+            }
           }
         });
       };
@@ -1143,7 +1183,16 @@ async function startBatchKakaoGeocode() {
         if (st === window.kakao.maps.services.Status.OK && res.length) {
           resolve(extractMeta(res[0]));
         } else {
-          step2Jibun();
+          // 도로명 뒤 아파트명/건물명 제거 후 재시도
+          const pureRoad = g.roadClean.replace(/^(.*(?:로|길|대로)(?:\d*번길)?\s+\d+(?:-\d+)?)\s+.*$/, '$1');
+          if (pureRoad && pureRoad !== g.roadClean) {
+            geocoder.addressSearch(pureRoad, (r2, s2) => {
+              if (s2 === window.kakao.maps.services.Status.OK && r2.length) resolve(extractMeta(r2[0]));
+              else step2Jibun();
+            });
+          } else {
+            step2Jibun();
+          }
         }
       });
     });
