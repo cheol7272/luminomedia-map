@@ -891,6 +891,39 @@ function loadKakaoServices(appKey) {
   });
 }
 
+function cleanAddrForKakao(addr) {
+  if (!addr) return '';
+  return String(addr)
+    .replace(/\(.*?\)/g, ' ')
+    .replace(/\[.*?\]/g, ' ')
+    .replace(/,.*$/, '')
+    .replace(/\s+\d+동.*$/, '')
+    .replace(/\s+외\s+\d+필지.*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function fetchAllPendingGeocodeItems(mediaTypeId) {
+  const all = [];
+  const pageSize = 1000;
+  let from = 0;
+  while (true) {
+    let q = sb.from('map_media_items')
+      .select('id, media_type_id, name, region_sido, region_sigungu, address_road, address_jibun')
+      .neq('geocode_status', 'exact')
+      .order('id', { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (mediaTypeId) q = q.eq('media_type_id', Number(mediaTypeId));
+    const { data, error } = await q;
+    if (error) throw error;
+    if (!data || !data.length) break;
+    all.push(...data);
+    if (data.length < pageSize) break;
+    from += pageSize;
+  }
+  return all;
+}
+
 async function startBatchKakaoGeocode() {
   const key = (adminState.siteConfig?.kakaoJsKey || '').trim();
   if (!key) {
@@ -911,28 +944,87 @@ async function startBatchKakaoGeocode() {
   adminState.geocodeRunning = true;
 
   try {
+    // 0. DB가 비어 있으면 먼저 초기 4개 엑셀(9,702건) 자동 적재 안내
+    const { count: dbCount } = await sb.from('map_media_items').select('id', { count: 'exact', head: true });
+    if (!dbCount || dbCount === 0) {
+      pm.textContent = 'Supabase DB가 비어 있습니다. 대시보드에서 [Supabase DB 일괄 적재 실행]을 먼저 실행해 주세요.';
+      showToast('먼저 대시보드에서 초기 9,702건을 Supabase DB에 적재해 주세요.', 'warning', 5000);
+      return;
+    }
+
+    pm.textContent = '카카오 지도 서비스 로드 중...';
     await loadKakaoServices(key);
     const geocoder = new window.kakao.maps.services.Geocoder();
     const places = new window.kakao.maps.services.Places();
 
+    pm.textContent = '정밀 좌표 미변환 단지 및 캐시 불러오는 중...';
     const mid = document.getElementById('geo-media-select').value;
-    let q = sb.from('map_media_items')
-      .select('id, name, region_sido, region_sigungu, address_road, address_jibun')
-      .neq('geocode_status', 'exact')
-      .limit(1000);
-    if (mid) q = q.eq('media_type_id', Number(mid));
+    const [targets, existingCache] = await Promise.all([
+      fetchAllPendingGeocodeItems(mid),
+      loadGeocodeCacheMap(),
+    ]);
 
-    const { data: targets, error } = await q;
-    if (error) throw error;
-    if (!targets?.length) {
-      pm.textContent = '변환할 추정 좌표 단지가 없습니다 (모두 정밀 변환 완료)!';
+    if (!targets.length) {
+      pb.style.width = '100%';
+      pp.textContent = '100%';
+      pm.textContent = '모든 단지의 정밀 좌표 변환이 이미 완료되었습니다!';
+      showToast('모든 단지가 이미 정밀 좌표 상태입니다.', 'success');
       return;
     }
 
-    const geocodeOne = (item) => new Promise((resolve) => {
-      const addr = item.address_road || item.address_jibun;
-      const tryKeyword = () => {
-        const kw = `${item.region_sigungu || ''} ${item.name.replace(/_L$/i, '')}`.trim();
+    // 동일 주소/단지 그룹핑 (중복 API 호출 제거 → 2배 이상 속도 향상)
+    const groups = new Map();
+    for (const item of targets) {
+      const roadClean = cleanAddrForKakao(item.address_road);
+      const jibunClean = cleanAddrForKakao(item.address_jibun);
+      const gKey = roadClean || jibunClean || `${item.region_sido || ''}|${item.region_sigungu || ''}|${item.name.replace(/_L$/i, '')}`;
+      if (!groups.has(gKey)) {
+        groups.set(gKey, {
+          key: gKey,
+          roadClean,
+          jibunClean,
+          sample: item,
+          ids: [],
+        });
+      }
+      groups.get(gKey).ids.push(item.id);
+    }
+
+    const groupList = [...groups.values()];
+    const totalGroups = groupList.length;
+    const totalRows = targets.length;
+    pm.textContent = `총 ${formatNumber(totalRows)}건 (고유 주소 ${formatNumber(totalGroups)}개) 고속 변환 시작...`;
+
+    const geocodeGroup = (g) => new Promise((resolve) => {
+      // 1) 기존 캐시 즉시 히트
+      if (g.roadClean && existingCache.has(g.roadClean)) {
+        const c = existingCache.get(g.roadClean);
+        resolve({ lat: c.lat, lng: c.lng, cached: true });
+        return;
+      }
+      if (g.sample.address_road && existingCache.has(g.sample.address_road)) {
+        const c = existingCache.get(g.sample.address_road);
+        resolve({ lat: c.lat, lng: c.lng, cached: true });
+        return;
+      }
+
+      const item = g.sample;
+      const cleanName = item.name.replace(/_L$/i, '').replace(/\(.*?\)/g, '').trim();
+
+      const extractMeta = (r) => {
+        const a = r.road_address || r.address;
+        return {
+          lat: Number(r.y),
+          lng: Number(r.x),
+          sido: a?.region_1depth_name || null,
+          sigungu: a?.region_2depth_name || null,
+          dong: a?.region_3depth_name || null,
+        };
+      };
+
+      const step4SidoKeyword = () => {
+        const kw = `${item.region_sido || ''} ${cleanName}`.trim();
+        if (!kw) { resolve(null); return; }
         places.keywordSearch(kw, (res, st) => {
           if (st === window.kakao.maps.services.Status.OK && res.length) {
             resolve({ lat: Number(res[0].y), lng: Number(res[0].x) });
@@ -941,48 +1033,125 @@ async function startBatchKakaoGeocode() {
           }
         });
       };
-      if (!addr) { tryKeyword(); return; }
-      geocoder.addressSearch(addr, (res, st) => {
+
+      const step3SigunguKeyword = () => {
+        const kw = `${item.region_sigungu || ''} ${cleanName}`.trim();
+        if (!kw || kw === cleanName) { step4SidoKeyword(); return; }
+        places.keywordSearch(kw, (res, st) => {
+          if (st === window.kakao.maps.services.Status.OK && res.length) {
+            resolve({ lat: Number(res[0].y), lng: Number(res[0].x) });
+          } else {
+            step4SidoKeyword();
+          }
+        });
+      };
+
+      const step2Jibun = () => {
+        if (!g.jibunClean || g.jibunClean === g.roadClean) { step3SigunguKeyword(); return; }
+        geocoder.addressSearch(g.jibunClean, (res, st) => {
+          if (st === window.kakao.maps.services.Status.OK && res.length) {
+            resolve(extractMeta(res[0]));
+          } else {
+            step3SigunguKeyword();
+          }
+        });
+      };
+
+      if (!g.roadClean) { step2Jibun(); return; }
+      geocoder.addressSearch(g.roadClean, (res, st) => {
         if (st === window.kakao.maps.services.Status.OK && res.length) {
-          resolve({ lat: Number(res[0].y), lng: Number(res[0].x) });
+          resolve(extractMeta(res[0]));
         } else {
-          tryKeyword();
+          step2Jibun();
         }
       });
     });
 
-    let successCnt = 0;
-    for (let i = 0; i < targets.length; i++) {
-      if (!adminState.geocodeRunning) break;
-      const item = targets[i];
-      const coord = await geocodeOne(item);
-      if (coord) {
-        await sb.from('map_media_items').update({
-          lat: coord.lat,
-          lng: coord.lng,
-          geocode_status: 'exact',
-        }).eq('id', item.id);
-
-        const cacheKey = item.address_road || item.address_jibun;
-        if (cacheKey) {
-          await sb.from('map_geocode_cache').upsert({
-            address_key: cacheKey,
-            lat: coord.lat,
-            lng: coord.lng,
-            source: 'kakao',
-            updated_at: new Date().toISOString(),
-          });
-        }
-        successCnt++;
+    // 배치 버퍼 플러시 (100건씩 RPC 일괄 업데이트!)
+    let pendingItemUpdates = [];
+    let pendingCacheUpserts = [];
+    const flushBuffers = async (force = false) => {
+      if (!force && pendingItemUpdates.length < 100) return;
+      if (pendingItemUpdates.length) {
+        const batch = pendingItemUpdates.splice(0, pendingItemUpdates.length);
+        const { error: rpcErr } = await sb.rpc('map_admin_batch_update_coords', { p_updates: batch });
+        if (rpcErr) console.warn('배치 좌표 업데이트 오류:', rpcErr);
       }
-      const p = Math.round(((i + 1) / targets.length) * 100);
-      pb.style.width = `${p}%`;
-      pp.textContent = `${p}%`;
-      pm.textContent = `변환 중 (${i + 1}/${targets.length}) · 성공 ${successCnt}건 · ${item.name}`;
-      await new Promise(r => setTimeout(r, 90)); // Kakao API rate limit 보호
-    }
+      if (pendingCacheUpserts.length) {
+        const dedup = new Map();
+        for (const c of pendingCacheUpserts.splice(0, pendingCacheUpserts.length)) {
+          dedup.set(c.address_key, c);
+        }
+        await sb.from('map_geocode_cache').upsert([...dedup.values()], { onConflict: 'address_key' });
+      }
+    };
 
-    showToast(`정밀 좌표 변환 완료: ${successCnt}건 업데이트됨`, 'success');
+    // 6-병렬 고속 워커 풀
+    let cursor = 0;
+    let doneGroups = 0;
+    let successRows = 0;
+    let failedGroups = 0;
+    const startedAt = Date.now();
+    const concurrency = 6;
+
+    const worker = async () => {
+      while (adminState.geocodeRunning) {
+        const idx = cursor++;
+        if (idx >= totalGroups) break;
+        const g = groupList[idx];
+        const coord = await geocodeGroup(g);
+        if (coord && Number.isFinite(coord.lat) && Number.isFinite(coord.lng)) {
+          for (const id of g.ids) {
+            pendingItemUpdates.push({
+              id,
+              lat: coord.lat,
+              lng: coord.lng,
+              status: 'exact',
+              sido: coord.sido || null,
+              sigungu: coord.sigungu || null,
+              dong: coord.dong || null,
+            });
+          }
+          if (!coord.cached && (g.roadClean || g.sample.address_road)) {
+            pendingCacheUpserts.push({
+              address_key: g.roadClean || g.sample.address_road,
+              lat: coord.lat,
+              lng: coord.lng,
+              sido: coord.sido || null,
+              sigungu: coord.sigungu || null,
+              dong: coord.dong || null,
+              source: 'kakao',
+              updated_at: new Date().toISOString(),
+            });
+          }
+          successRows += g.ids.length;
+        } else {
+          failedGroups++;
+        }
+
+        doneGroups++;
+        if (doneGroups % 25 === 0 || doneGroups === totalGroups) {
+          await flushBuffers(false);
+          const p = Math.min(100, Math.round((doneGroups / totalGroups) * 100));
+          const elapsedSec = Math.max(1, (Date.now() - startedAt) / 1000);
+          const rate = doneGroups / elapsedSec;
+          const etaSec = Math.round((totalGroups - doneGroups) / Math.max(0.1, rate));
+          pb.style.width = `${p}%`;
+          pp.textContent = `${p}%`;
+          pm.textContent = `변환 중 ${formatNumber(doneGroups)}/${formatNumber(totalGroups)} 주소 (단지 ${formatNumber(successRows)}건 성공 · 실패 ${failedGroups} · 약 ${etaSec}초 남음)`;
+        }
+        await new Promise(r => setTimeout(r, 35));
+      }
+    };
+
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
+    await flushBuffers(true);
+
+    const statusMsg = adminState.geocodeRunning
+      ? `완료! 총 ${formatNumber(successRows)}건 정밀 좌표 매핑 완료 (미매칭 주소 ${failedGroups}건)`
+      : `일시 중지됨: 지금까지 ${formatNumber(successRows)}건 저장 완료 (다시 시작하면 이어서 변환됩니다)`;
+    pm.textContent = statusMsg;
+    showToast(statusMsg, 'success', 5000);
     await refreshAllData();
   } catch (err) {
     console.error(err);
