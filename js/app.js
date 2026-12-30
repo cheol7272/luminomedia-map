@@ -1,7 +1,7 @@
 import { DEFAULT_CENTER, formatNumber, formatPrice, escapeHtml, showToast } from './config.js';
 import { sb, getCurrentUser, checkIsAdmin, fetchSiteConfig, fetchMediaTypes } from './supabase-client.js';
 import { DualMapEngine } from './map-engine.js';
-import { DISTRICT_COORDS } from './korea-coords.js';
+import { DISTRICT_COORDS, SUB_DISTRICT_COORDS } from './korea-coords.js';
 import { fetchPhotoIndex, getPhotosForItem, getDriveImageUrls, normalizeComplexKey, extractDriveFileId } from './drive-photos.js';
 
 const STORAGE_CART_KEY = 'admap_guest_cart_v1';
@@ -392,7 +392,18 @@ async function executeKeywordSearch(rawKw) {
     return;
   }
 
-  // 2. 지역 좌표 사전 매칭 (해당 지역으로 지도 이동 후 현 지도 내 모든 매체 표시 — 드래그 시 주변 지역도 자연스럽게 갱신)
+  // 2. 신도시·주요 동 좌표 우선 매칭 (송도동, 배곧동, 동탄, 청라, 위례, 판교 등)
+  for (const [key, coords] of Object.entries(SUB_DISTRICT_COORDS)) {
+    if (kw === key || kw.includes(key) || (kw.length >= 2 && key.includes(kw))) {
+      state.keyword = '';
+      state.engine.setCenter(coords[0], coords[1], 14);
+      if (state.radiusM > 0) state.radiusCenter = { lat: coords[0], lng: coords[1] };
+      setTimeout(() => applyFiltersAndRender(), 180);
+      return;
+    }
+  }
+
+  // 2-2. 시/군/구 지역 좌표 사전 매칭 (해당 지역으로 지도 이동 후 현 지도 내 모든 매체 표시)
   for (const [key, coords] of Object.entries(DISTRICT_COORDS)) {
     if (!key.includes('_') && (kw === key || kw.includes(key) || key.includes(kw))) {
       state.keyword = '';
