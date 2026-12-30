@@ -131,17 +131,19 @@ function getQuoteTemplate(settings) {
 }
 
 // 장바구니 → 루미노미디어 견적서 항목 + [별첨] 엘리베이터 리스트 생성
-function buildCartQuoteItems(cart, notesIndex, mode = 'grouped') {
+function buildCartQuoteItems(cart, notesIndex, mode = 'grouped', overrideMonths = null) {
   const items = [];
+  const resolveMonths = (m) => (overrideMonths && overrideMonths > 0 ? overrideMonths : (Number(m) || 1));
+
   if (mode === 'grouped') {
     const byMedia = new Map();
     for (const { item, months } of cart) {
-      const key = `${item.media_name}__${months}`;
+      const m = resolveMonths(months);
+      const key = `${item.media_name}__${m}`;
       if (!byMedia.has(key)) {
         byMedia.set(key, {
           mediaName: item.media_name,
-          priceUnit: item.price_unit || '월',
-          months,
+          months: m,
           count: 0,
           totalDevices: 0,
           totalHouseholds: 0,
@@ -155,7 +157,7 @@ function buildCartQuoteItems(cart, notesIndex, mode = 'grouped') {
       g.monthlySum += Number(item.monthly_price_15s || 0);
     }
     for (const g of byMedia.values()) {
-      const periodLabel = g.priceUnit === '4주' ? `${g.months}회(4주)` : `${g.months}개월`;
+      const periodLabel = `${g.months}개월`;
       items.push({
         branch: `${g.count}개 단지`,
         name: g.mediaName,
@@ -169,8 +171,9 @@ function buildCartQuoteItems(cart, notesIndex, mode = 'grouped') {
     }
   } else {
     for (const { item, months } of cart) {
+      const m = resolveMonths(months);
       const unitAmt = Number(item.monthly_price_15s || 0);
-      const periodLabel = item.price_unit === '4주' ? `${months}회(4주)` : `${months}개월`;
+      const periodLabel = `${m}개월`;
       const loc = getInstallLocationForItem(notesIndex, item);
       items.push({
         branch: [item.region_sigungu, item.region_dong].filter(Boolean).join(' ') || item.region_sido || '',
@@ -178,8 +181,8 @@ function buildCartQuoteItems(cart, notesIndex, mode = 'grouped') {
         spec: item.device_count ? `${item.device_count}대` : '15초',
         period: periodLabel,
         unitPrice: unitAmt,
-        qty: months,
-        amount: unitAmt * months,
+        qty: m,
+        amount: unitAmt * m,
         note: loc || item.install_status_label || '',
       });
     }
@@ -188,8 +191,9 @@ function buildCartQuoteItems(cart, notesIndex, mode = 'grouped') {
   // [별첨] 엘리베이터 리스트 (TSV 형태 — CRM renderApartmentListHtml 100% 호환!)
   const header = ['번호', '매체명', '단지명', '지역', '주소', '세대수', '설치대수', '설치위치', '기간', '금액(VAT별도)'].join('\t');
   const lines = cart.map(({ item, months }, idx) => {
+    const m = resolveMonths(months);
     const unitAmt = Number(item.monthly_price_15s || 0);
-    const periodLabel = item.price_unit === '4주' ? `${months}회(4주)` : `${months}개월`;
+    const periodLabel = `${m}개월`;
     const region = [item.region_sido, item.region_sigungu, item.region_dong].filter(Boolean).join(' ');
     const loc = getInstallLocationForItem(notesIndex, item) || '-';
     return [
@@ -202,7 +206,7 @@ function buildCartQuoteItems(cart, notesIndex, mode = 'grouped') {
       item.device_count ? `${formatNumber(item.device_count)}대` : '-',
       loc,
       periodLabel,
-      `${formatNumber(unitAmt * months)}원`,
+      `${formatNumber(unitAmt * m)}원`,
     ].join('\t');
   });
 
@@ -330,7 +334,7 @@ export function buildQuoteDocHtml(q, settings) {
         </tr>
       </table>
       <div style="text-align:right;font-size:11px;color:#555;margin:-8px 0 8px;">
-        공급가액 ${formatNumber(q.supplyAmount)}원${q.vatIncluded ? ` + 부가세 ${formatNumber(q.vatAmount)}원` : ' (VAT 별도)'}${q.discount > 0 ? ` · 할인 -${formatNumber(q.discount)}원` : ''} · 유효기간: ${escapeHtml(q.validUntil || '')}
+        공급가액 ${formatNumber(q.supplyAmount)}원${q.vatIncluded ? ` + 부가세 ${formatNumber(q.vatAmount)}원` : ' (VAT 별도)'}${q.discount > 0 ? ` · 추가 할인 ${q.discountPercent > 0 ? `${q.discountPercent}% ` : ''}(-${formatNumber(q.discount)}원)` : ''} · 유효기간: ${escapeHtml(q.validUntil || '')}
       </div>
 
       <div class="offer-section-bar" style="background:${escapeHtml(themeColor)};color:#fff;padding:5px 10px;border-radius:4px 4px 0 0;">
@@ -367,6 +371,18 @@ export function buildQuoteDocHtml(q, settings) {
               </tr>
             `;
           }).join('')}
+          ${q.discount > 0 ? `
+          <tr style="background:#fff5f5;color:#b91c1c;font-weight:700;">
+            <td colspan="5" style="text-align:center;">추가 할인${q.discountPercent > 0 ? ` (${q.discountPercent}%)` : ''}</td>
+            <td style="text-align:right;">-${Math.round(Number(q.discount || 0)).toLocaleString('ko-KR')} *</td>
+            <td style="text-align:center;">전체 금액 자동 차감</td>
+          </tr>` : ''}
+          ${q.vatIncluded && q.vatAmount > 0 ? `
+          <tr style="background:#fafbfe;color:#334155;">
+            <td colspan="5" style="text-align:center;">부가가치세 (VAT 10%)</td>
+            <td style="text-align:right;">${Math.round(Number(q.vatAmount || 0)).toLocaleString('ko-KR')} *</td>
+            <td style="text-align:center;">공급가액의 10%</td>
+          </tr>` : ''}
           <tr style="background:#f2f4f8;font-weight:900;">
             <td colspan="5" style="text-align:center;letter-spacing:0.25em;">합 계 (${vatLabel})</td>
             <td style="text-align:right;">${total.toLocaleString('ko-KR')} *</td>
@@ -411,6 +427,8 @@ export function buildQuoteShareText(q, settings, linkProposals = []) {
     `• 수신: ${q.company || ''} ${q.contactName || ''} 귀중`,
     `• 견적일자: ${formatKoreanDate(q.issueDate) || q.issueDate}`,
     `• 견적제목: ${q.title}`,
+    q.adPeriod ? `• 집행기간: ${q.adPeriod}` : '',
+    q.discount > 0 ? `• 추가 할인: ${q.discountPercent > 0 ? `${q.discountPercent}% ` : ''}(-${formatNumber(q.discount)}원 자동 차감)` : '',
     `• 견적금액: 금 ${numberToKoreanWon(total)} 원 정 (₩${total.toLocaleString('ko-KR')}) [${vatLabel}]`,
     '',
     '■ 세부 내역',
@@ -432,9 +450,10 @@ export function buildQuoteShareText(q, settings, linkProposals = []) {
 }
 
 // 장바구니 → 엑셀 Base64 (Gmail 첨부파일용)
-function buildCartExcelAttachment(cart, notesIndex, company) {
+function buildCartExcelAttachment(cart, notesIndex, company, overrideMonths = null, discountPercent = 0) {
   if (!window.XLSX || !cart.length) return null;
   const rows = cart.map(({ item, months }, idx) => {
+    const m = overrideMonths && overrideMonths > 0 ? overrideMonths : (Number(months) || 1);
     const unitAmt = Number(item.monthly_price_15s) || 0;
     return {
       '번호': idx + 1,
@@ -447,15 +466,21 @@ function buildCartExcelAttachment(cart, notesIndex, company) {
       '세대수': item.households ?? '',
       '설치대수': item.device_count ?? '',
       '설치위치': getInstallLocationForItem(notesIndex, item) || '',
-      '단가기준': item.price_unit,
-      '15초 단가(월/4주)': item.price_text || unitAmt,
-      '집행기간(개월/회)': months,
-      '예상금액(VAT별도)': unitAmt * months,
+      '단가기준': '월',
+      '15초 월 단가': item.price_text || unitAmt,
+      '집행기간(개월)': m,
+      '예상금액(VAT별도)': unitAmt * m,
       '비고': item.remarks || '',
     };
   });
-  const total = rows.reduce((a, r) => a + (Number(r['예상금액(VAT별도)']) || 0), 0);
-  rows.push({ '번호': '합계', '매체명': `총 ${cart.length}개 단지`, '예상금액(VAT별도)': total });
+  const subtotal = rows.reduce((a, r) => a + (Number(r['예상금액(VAT별도)']) || 0), 0);
+  const pct = Math.min(100, Math.max(0, Number(discountPercent) || 0));
+  const discAmt = Math.round(subtotal * (pct / 100));
+  rows.push({ '번호': '소계', '매체명': `총 ${cart.length}개 단지`, '예상금액(VAT별도)': subtotal });
+  if (discAmt > 0) {
+    rows.push({ '번호': '추가할인', '매체명': `${pct}% 자동 차감`, '예상금액(VAT별도)': -discAmt });
+    rows.push({ '번호': '최종합계', '매체명': '할인 적용 후 공급가액', '예상금액(VAT별도)': Math.max(0, subtotal - discAmt) });
+  }
   const ws = window.XLSX.utils.json_to_sheet(rows);
   const wb = window.XLSX.utils.book_new();
   window.XLSX.utils.book_append_sheet(wb, ws, '매체_견적_리스트');
@@ -564,9 +589,44 @@ export async function openCrmQuoteModal({ cart, notesIndex, user, onNeedLogin })
             <option value="detailed">단지별 전체 항목 표시</option>
           </select>
         </div>
-        <div>
-          <label class="filter-group-label">할인 금액 (원)</label>
-          <input type="number" id="qt-discount" class="input input-sm" value="0" min="0" step="10000" />
+      </div>
+
+      <!-- 집행 개월 수 선택 -->
+      <div class="qt-period-box">
+        <div class="qt-subpanel-head">
+          <span>📅 집행 개월 수 선택</span>
+          <span class="text-muted" id="qt-period-hint">모든 매체 1개월 단위 통일</span>
+        </div>
+        <div class="qt-chip-row" id="qt-months-chips">
+          <button type="button" class="qt-chip-btn active" data-months="0">장바구니 기준</button>
+          <button type="button" class="qt-chip-btn" data-months="1">1개월</button>
+          <button type="button" class="qt-chip-btn" data-months="2">2개월</button>
+          <button type="button" class="qt-chip-btn" data-months="3">3개월</button>
+          <button type="button" class="qt-chip-btn" data-months="6">6개월</button>
+          <button type="button" class="qt-chip-btn" data-months="12">12개월</button>
+          <div class="qt-inline-input-wrap">
+            <input type="number" id="qt-months-custom" class="input input-sm" min="1" max="36" step="1" placeholder="직접" style="width:68px;text-align:right;" />
+            <span>개월</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 개월 수 선택 하단: 추가 할인 (%) 탭 -->
+      <div class="qt-discount-box">
+        <div class="qt-subpanel-head">
+          <span>💸 추가 할인 (%)</span>
+          <span id="qt-discount-live-summary" class="qt-discount-badge">할인 미적용 (0%)</span>
+        </div>
+        <div class="qt-chip-row" id="qt-discount-chips">
+          <button type="button" class="qt-chip-btn active" data-pct="0">0%</button>
+          <button type="button" class="qt-chip-btn" data-pct="5">5%</button>
+          <button type="button" class="qt-chip-btn" data-pct="10">10%</button>
+          <button type="button" class="qt-chip-btn" data-pct="15">15%</button>
+          <button type="button" class="qt-chip-btn" data-pct="20">20%</button>
+          <div class="qt-inline-input-wrap">
+            <input type="number" id="qt-discount-pct" class="input input-sm" value="0" min="0" max="100" step="0.5" style="width:74px;text-align:right;" />
+            <span>%</span>
+          </div>
         </div>
       </div>
 
@@ -621,20 +681,32 @@ export async function openCrmQuoteModal({ cart, notesIndex, user, onNeedLogin })
   `;
 
   let savedQuoteId = `qt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  let selectedMonthsOverride = 0; // 0 = 장바구니 각 항목 개월 유지
 
   const buildCurrentQuoteObj = () => {
     const mode = document.getElementById('qt-item-mode').value;
-    const { items, apartmentListText } = buildCartQuoteItems(cart, notesIndex, mode);
+    const overrideMonths = selectedMonthsOverride > 0 ? selectedMonthsOverride : null;
+    const { items, apartmentListText } = buildCartQuoteItems(cart, notesIndex, mode, overrideMonths);
     const rawSub = items.reduce((acc, it) => acc + Math.round(Number(it.amount || 0)), 0);
-    const discount = Math.max(0, Number(document.getElementById('qt-discount').value) || 0);
+    const discountPercent = Math.min(100, Math.max(0, Number(document.getElementById('qt-discount-pct')?.value) || 0));
+    const discount = Math.round(rawSub * (discountPercent / 100));
     const supplyAmount = Math.max(0, rawSub - discount);
     const vatIncluded = document.getElementById('qt-vat-included').checked;
     const vatAmount = vatIncluded ? Math.round(supplyAmount * 0.1) : 0;
     const totalAmount = supplyAmount + vatAmount;
+    const rawTotalWithVat = vatIncluded ? Math.round(rawSub * 1.1) : rawSub;
 
-    const cartSummaryText = cart.slice(0, 30).map(({ item, months }, idx) =>
-      `${idx + 1}. [${item.media_name}] ${item.name} (${item.region_sigungu || ''} · ${item.device_count ? item.device_count + '대' : '15초'} · ${months}${item.price_unit === '4주' ? '회' : '개월'})`
-    ).join('\n') + (cart.length > 30 ? `\n... 외 ${cart.length - 30}개 단지` : '');
+    const adPeriodText = overrideMonths
+      ? `${overrideMonths}개월 (총 ${cart.length}개 단지)`
+      : (() => {
+          const uniq = Array.from(new Set(cart.map(c => Number(c.months) || 1)));
+          return uniq.length === 1 ? `${uniq[0]}개월 (총 ${cart.length}개 단지)` : `총 ${cart.length}개 단지`;
+        })();
+
+    const cartSummaryText = cart.slice(0, 30).map(({ item, months }, idx) => {
+      const m = overrideMonths || Number(months) || 1;
+      return `${idx + 1}. [${item.media_name}] ${item.name} (${item.region_sigungu || ''} · ${item.device_count ? item.device_count + '대' : '15초'} · ${m}개월)`;
+    }).join('\n') + (cart.length > 30 ? `\n... 외 ${cart.length - 30}개 단지` : '');
 
     return {
       id: savedQuoteId,
@@ -647,9 +719,12 @@ export async function openCrmQuoteModal({ cart, notesIndex, user, onNeedLogin })
       title: document.getElementById('qt-title').value.trim() || defaultTitle,
       issueDate: today,
       validUntil: validDate,
-      adPeriod: `${cart.length}개 단지`,
+      adPeriod: adPeriodText,
       paymentTerms: vatIncluded ? 'VAT 포함' : 'VAT 별도',
       vatIncluded,
+      rawSub,
+      rawTotalWithVat,
+      discountPercent,
       discount,
       items,
       supplyAmount,
@@ -681,8 +756,60 @@ export async function openCrmQuoteModal({ cart, notesIndex, user, onNeedLogin })
 
   const refreshPreview = () => {
     const q = buildCurrentQuoteObj();
+    const discSummaryEl = document.getElementById('qt-discount-live-summary');
+    if (discSummaryEl) {
+      if (q.discountPercent > 0) {
+        const diffTotal = q.rawTotalWithVat - q.totalAmount;
+        discSummaryEl.textContent = `${q.discountPercent}% 할인 적용 (-${formatNumber(diffTotal)}원) → 최종 ${formatNumber(q.totalAmount)}원`;
+        discSummaryEl.classList.add('has-discount');
+      } else {
+        discSummaryEl.textContent = `할인 미적용 (0%) · 최종 ${formatNumber(q.totalAmount)}원`;
+        discSummaryEl.classList.remove('has-discount');
+      }
+    }
+    const periodHintEl = document.getElementById('qt-period-hint');
+    if (periodHintEl) {
+      periodHintEl.textContent = selectedMonthsOverride > 0
+        ? `전체 ${cart.length}개 단지에 ${selectedMonthsOverride}개월 일괄 적용 중`
+        : `장바구니 설정 개월 수 적용 중 (모든 매체 개월 단위)`;
+    }
     document.getElementById('qt-live-preview-doc').innerHTML = buildQuoteDocHtml(q, crm.settings);
   };
+
+  // 개월 수 칩 & 직접 입력 바인딩
+  const monthsChips = bodyEl.querySelectorAll('#qt-months-chips .qt-chip-btn');
+  const monthsCustomInput = document.getElementById('qt-months-custom');
+  monthsChips.forEach(btn => {
+    btn.addEventListener('click', () => {
+      selectedMonthsOverride = Number(btn.dataset.months) || 0;
+      monthsChips.forEach(b => b.classList.toggle('active', b === btn));
+      if (monthsCustomInput) monthsCustomInput.value = selectedMonthsOverride > 0 ? String(selectedMonthsOverride) : '';
+      refreshPreview();
+    });
+  });
+  monthsCustomInput?.addEventListener('input', () => {
+    const v = Math.max(0, Math.min(36, parseInt(monthsCustomInput.value, 10) || 0));
+    selectedMonthsOverride = v;
+    monthsChips.forEach(b => b.classList.toggle('active', Number(b.dataset.months) === v));
+    refreshPreview();
+  });
+
+  // 추가 할인 (%) 칩 & 직접 입력 바인딩
+  const discChips = bodyEl.querySelectorAll('#qt-discount-chips .qt-chip-btn');
+  const discPctInput = document.getElementById('qt-discount-pct');
+  discChips.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const pct = Number(btn.dataset.pct) || 0;
+      if (discPctInput) discPctInput.value = String(pct);
+      discChips.forEach(b => b.classList.toggle('active', b === btn));
+      refreshPreview();
+    });
+  });
+  discPctInput?.addEventListener('input', () => {
+    const pct = Math.min(100, Math.max(0, Number(discPctInput.value) || 0));
+    discChips.forEach(b => b.classList.toggle('active', Number(b.dataset.pct) === pct));
+    refreshPreview();
+  });
 
   // CRM 거래처 선택 시 자동 채우기
   document.getElementById('qt-lead-select').addEventListener('change', (e) => {
@@ -696,7 +823,7 @@ export async function openCrmQuoteModal({ cart, notesIndex, user, onNeedLogin })
     }
   });
 
-  ['qt-company', 'qt-contact-name', 'qt-contact-email', 'qt-contact-phone', 'qt-title', 'qt-item-mode', 'qt-discount', 'qt-vat-included', 'qt-notes'].forEach(id => {
+  ['qt-company', 'qt-contact-name', 'qt-contact-email', 'qt-contact-phone', 'qt-title', 'qt-item-mode', 'qt-vat-included', 'qt-notes'].forEach(id => {
     document.getElementById(id)?.addEventListener('input', refreshPreview);
     document.getElementById(id)?.addEventListener('change', refreshPreview);
   });
@@ -839,7 +966,7 @@ export async function openCrmQuoteModal({ cart, notesIndex, user, onNeedLogin })
 
       // 1. 장바구니 엑셀(.xlsx) 첨부 옵션
       if (document.getElementById('qt-attach-excel')?.checked) {
-        const xlsxAtt = buildCartExcelAttachment(cart, notesIndex, q.company);
+        const xlsxAtt = buildCartExcelAttachment(cart, notesIndex, q.company, selectedMonthsOverride > 0 ? selectedMonthsOverride : null, q.discountPercent);
         if (xlsxAtt) {
           attachments.push(xlsxAtt);
           totalBytes += Math.round((xlsxAtt.base64.length * 3) / 4);
