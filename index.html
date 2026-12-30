@@ -62,18 +62,18 @@
               <div class="brand-sub" id="panel-site-sub">옥외광고 매체 통합 지도</div>
             </div>
           </div>
-          <button class="panel-toggle-btn" id="btn-toggle-panel" title="검색창 접기/펼치기">▲</button>
+          <button class="panel-toggle-btn" id="btn-toggle-panel" title="필터·목록 접기/펼치기">▲</button>
+        </div>
+
+        <!-- 항상 표시되는 검색창 (좌측 패널 접힘 상태에서도 유지) -->
+        <div class="search-panel-searchbar">
+          <form id="map-search-form" class="search-input-row">
+            <input type="text" id="search-keyword" class="input" placeholder="단지명, 동/구(송도동·배곧동), 주소 검색" autocomplete="off" />
+            <button type="submit" class="btn btn-primary btn-sm">검색</button>
+          </form>
         </div>
 
         <div class="search-panel-body">
-          <!-- 키워드/주소 검색 -->
-          <div>
-            <form id="map-search-form" class="search-input-row">
-              <input type="text" id="search-keyword" class="input" placeholder="단지명, 동/구, 도로명주소 검색" autocomplete="off" />
-              <button type="submit" class="btn btn-primary btn-sm">검색</button>
-            </form>
-          </div>
-
           <!-- 매체 선택 (동적 생성: 미디어믿, 포커스미디어, 타운보드S, 타운보드L, 현대HT + 추후 추가 매체) -->
           <div>
             <div class="filter-group-label">
