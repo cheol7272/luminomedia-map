@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
   <link rel="stylesheet" href="./css/common.css" />
-  <link rel="stylesheet" href="./css/map.css?v=20261230e" />
+  <link rel="stylesheet" href="./css/map.css?v=20261230g" />
 </head>
 <body>
   <!-- 초기 검색 안내 오버레이 (with-mc.com 스타일) -->
@@ -49,7 +49,18 @@
   <div class="app-shell">
     <!-- 지도 + 로드뷰 스테이지 -->
     <div class="map-stage" id="map-stage">
-      <div id="map-container"></div>
+      <div class="map-canvas-wrap">
+        <div id="map-container"></div>
+        <!-- 지도 정중앙 고정 검정색 아이콘 (항상 표시, 클릭/드래그 방해 없음) -->
+        <div class="map-center-pin" id="map-center-pin" aria-hidden="true" title="지도 정중앙 위치">
+          <span class="map-center-pin-ring"></span>
+          <span class="map-center-pin-dot"></span>
+          <svg class="map-center-pin-svg" viewBox="0 0 36 44" width="34" height="42" xmlns="http://www.w3.org/2000/svg">
+            <path d="M18 42C18 42 4 27.6 4 17C4 9.27 10.27 3 18 3C25.73 3 32 9.27 32 17C32 27.6 18 42 18 42Z" fill="#111827" stroke="#FFFFFF" stroke-width="2.5" stroke-linejoin="round" />
+            <circle cx="18" cy="17" r="5.5" fill="#FFFFFF" />
+          </svg>
+        </div>
+      </div>
       <div id="roadview-container"></div>
 
       <!-- 좌측 상단 플로팅 검색/필터 카드 -->
@@ -293,6 +304,6 @@
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
   <script src="./js/gmail.js"></script>
   <script src="./js/gdrive.js"></script>
-  <script type="module" src="./js/app.js?v=20261230e"></script>
+  <script type="module" src="./js/app.js?v=20261230g"></script>
 </body>
 </html>
