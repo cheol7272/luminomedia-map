@@ -32,6 +32,8 @@ const state = {
   radiusCenter: null,
   boundsOnly: true,       // 기본값 ON: 지도 이동/확대 시 현 지도 내 매체 자동 갱신
   _boundsTimer: null,
+  selectMode: false,      // 현 지도 내 매체 다중 선택 모드
+  selectedItemIds: new Set(),
   roadviewOpen: false,
   activeDetailItem: null,
   photoIndex: new Map(),  // complex_key -> Google Drive 설치 사진 목록 (엑셀 재업로드해도 유지!)
@@ -325,13 +327,44 @@ function applyFiltersAndRender() {
   renderSearchResultList(filtered);
 }
 
+function updateBulkSelectUI() {
+  const bar = document.getElementById('bulk-select-bar');
+  const toggleBtn = document.getElementById('btn-toggle-select-mode');
+  const cntEl = document.getElementById('bulk-selected-count');
+  const addBtn = document.getElementById('btn-bulk-add-cart');
+  const chkAll = document.getElementById('chk-select-all-visible');
+
+  if (bar) bar.classList.toggle('hidden', !state.selectMode);
+  if (toggleBtn) {
+    toggleBtn.textContent = state.selectMode ? '✕ 선택취소' : '☑ 선택하기';
+    toggleBtn.className = state.selectMode ? 'btn btn-primary btn-xs' : 'btn btn-outline btn-xs';
+  }
+  const visibleSlice = state.filteredItems.slice(0, 120);
+  const selectedInView = visibleSlice.filter(it => state.selectedItemIds.has(it.id));
+  const totalSelected = state.selectedItemIds.size;
+
+  if (cntEl) cntEl.textContent = formatNumber(totalSelected);
+  if (addBtn) {
+    addBtn.disabled = totalSelected === 0;
+    addBtn.textContent = totalSelected > 0 ? `🛒 ${formatNumber(totalSelected)}건 담기` : '🛒 장바구니 담기';
+  }
+  if (chkAll) {
+    chkAll.checked = visibleSlice.length > 0 && selectedInView.length === visibleSlice.length;
+    chkAll.indeterminate = selectedInView.length > 0 && selectedInView.length < visibleSlice.length;
+  }
+}
+
 function renderSearchResultList(items) {
   const listEl = document.getElementById('search-results-list');
   if (!items.length) {
     listEl.innerHTML = `<div class="sidebar-empty" style="padding:20px;">조건에 맞는 매체가 없습니다.<br>검색어나 반경을 넓혀 보세요.</div>`;
+    updateBulkSelectUI();
     return;
   }
-  const slice = items.slice(0, 60);
+  const limit = state.selectMode ? 120 : 60;
+  const slice = items.slice(0, limit);
+  const cartIdSet = new Set(state.cart.map(c => c.item.id));
+
   listEl.innerHTML = slice.map(it => {
     const priceStr = it.price_text
       ? '옵션별 단가 (상세 확인)'
@@ -341,25 +374,48 @@ function renderSearchResultList(items) {
       : '';
     const photoCnt = getPhotosForItem(state.photoIndex, it).length;
     const photoBadge = photoCnt > 0 ? `<span class="badge badge-photo">📷 ${photoCnt}</span>` : '';
+    const inCartBadge = cartIdSet.has(it.id) ? `<span class="badge badge-success" style="font-size:10px;padding:1px 5px;">담김</span>` : '';
     const distStr = it._dist !== undefined ? ` · ${it._dist >= 1000 ? `${(it._dist / 1000).toFixed(1)}km` : `${it._dist}m`}` : '';
+    const isChecked = state.selectMode && state.selectedItemIds.has(it.id);
+
+    const checkboxHtml = state.selectMode
+      ? `<input type="checkbox" class="sri-checkbox" data-chk-id="${it.id}" ${isChecked ? 'checked' : ''} />`
+      : '';
+    const detailBtnHtml = state.selectMode
+      ? `<button type="button" class="sri-detail-btn" data-peek-id="${it.id}">상세</button>`
+      : '';
+
     return `
-      <div class="search-result-item" data-id="${it.id}">
+      <div class="search-result-item ${isChecked ? 'selected' : ''}" data-id="${it.id}">
+        ${checkboxHtml}
         <span class="badge-pin" style="background:${it.marker_color};color:${it.marker_text_color};">${escapeHtml(it.marker_text)}</span>
         <div class="sri-main">
           <div class="sri-name">
             <span>${escapeHtml(it.name)}</span>
-            ${schedBadge} ${photoBadge}
+            ${schedBadge} ${photoBadge} ${inCartBadge}
           </div>
           <div class="sri-addr">${escapeHtml(it.address_road || it.address_jibun || `${it.region_sido || ''} ${it.region_sigungu || ''}`)}${distStr}</div>
           <div class="sri-meta">${escapeHtml(it.media_name)} · ${escapeHtml(priceStr)}</div>
         </div>
+        ${detailBtnHtml}
       </div>
     `;
-  }).join('') + (items.length > 60 ? `<div class="text-sm text-muted" style="text-align:center;padding:8px;">상위 60건 표시 중 (전체 ${formatNumber(items.length)}건은 지도에서 확인)</div>` : '');
+  }).join('') + (items.length > limit ? `<div class="text-sm text-muted" style="text-align:center;padding:8px;">상위 ${limit}건 표시 중 (전체 ${formatNumber(items.length)}건은 지도를 확대해 확인)</div>` : '');
 
   listEl.querySelectorAll('.search-result-item').forEach(el => {
-    el.addEventListener('click', () => {
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('[data-peek-id]')) return;
       const id = Number(el.dataset.id);
+      if (state.selectMode) {
+        if (state.selectedItemIds.has(id)) state.selectedItemIds.delete(id);
+        else state.selectedItemIds.add(id);
+        const nowChecked = state.selectedItemIds.has(id);
+        el.classList.toggle('selected', nowChecked);
+        const cb = el.querySelector('.sri-checkbox');
+        if (cb) cb.checked = nowChecked;
+        updateBulkSelectUI();
+        return;
+      }
       const found = state.filteredItems.find(x => x.id === id) || state.allItems.find(x => x.id === id);
       if (found) {
         state.engine.setCenter(found.lat, found.lng, 16);
@@ -367,6 +423,20 @@ function renderSearchResultList(items) {
       }
     });
   });
+
+  listEl.querySelectorAll('[data-peek-id]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const id = Number(btn.dataset.peekId);
+      const found = state.filteredItems.find(x => x.id === id) || state.allItems.find(x => x.id === id);
+      if (found) {
+        state.engine.setCenter(found.lat, found.lng, 16);
+        openDetailModal(found);
+      }
+    });
+  });
+
+  updateBulkSelectUI();
 }
 
 // ============================================================================
@@ -865,7 +935,36 @@ async function addToCart(item) {
     persistGuestLists();
   }
   renderSidebarLists();
+  if (state.selectMode) renderSearchResultList(state.filteredItems);
   showToast(`"${item.name}" 장바구니에 담았습니다.`, 'success');
+}
+
+async function addMultipleToCart(items) {
+  const existing = new Set(state.cart.map(c => c.item.id));
+  const toAdd = items.filter(it => it && !existing.has(it.id));
+  const skipped = items.length - toAdd.length;
+
+  if (!toAdd.length) {
+    showToast('선택한 단지는 이미 모두 장바구니에 담겨 있습니다.', 'warning');
+    return;
+  }
+
+  for (let i = toAdd.length - 1; i >= 0; i--) {
+    state.cart.unshift({ item: toAdd[i], months: 1 });
+  }
+
+  if (state.user && state.dataSource === 'supabase') {
+    const rows = toAdd.map(it => ({ user_id: state.user.id, media_item_id: it.id, months: 1 }));
+    await sb.from('map_user_carts').upsert(rows, { onConflict: 'user_id,media_item_id' });
+  } else {
+    persistGuestLists();
+  }
+
+  renderSidebarLists();
+  const msg = skipped > 0
+    ? `${toAdd.length}개 단지를 장바구니에 담았습니다. (이미 담긴 ${skipped}건 제외)`
+    : `${toAdd.length}개 단지를 장바구니에 담았습니다!`;
+  showToast(msg, 'success', 3800);
 }
 
 async function updateCartMonths(itemId, months) {
@@ -1191,6 +1290,33 @@ function bindUIEvents() {
       }
       applyFiltersAndRender();
     });
+  });
+
+  // 다중 선택하기 모드 토글 / 전체선택 / 선택 일괄 장바구니 담기
+  document.getElementById('btn-toggle-select-mode')?.addEventListener('click', () => {
+    state.selectMode = !state.selectMode;
+    if (!state.selectMode) state.selectedItemIds.clear();
+    renderSearchResultList(state.filteredItems);
+  });
+
+  document.getElementById('chk-select-all-visible')?.addEventListener('change', (e) => {
+    const visibleSlice = state.filteredItems.slice(0, 120);
+    if (e.target.checked) {
+      visibleSlice.forEach(it => state.selectedItemIds.add(it.id));
+    } else {
+      visibleSlice.forEach(it => state.selectedItemIds.delete(it.id));
+    }
+    renderSearchResultList(state.filteredItems);
+  });
+
+  document.getElementById('btn-bulk-add-cart')?.addEventListener('click', async () => {
+    if (!state.selectedItemIds.size) return;
+    const itemMap = new Map(state.allItems.map(i => [i.id, i]));
+    const selectedItems = [...state.selectedItemIds].map(id => itemMap.get(id)).filter(Boolean);
+    await addMultipleToCart(selectedItems);
+    state.selectedItemIds.clear();
+    state.selectMode = false;
+    renderSearchResultList(state.filteredItems);
   });
 
   // 필터 초기화
