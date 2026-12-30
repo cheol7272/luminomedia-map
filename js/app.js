@@ -2,7 +2,16 @@ import { DEFAULT_CENTER, formatNumber, formatPrice, escapeHtml, showToast } from
 import { sb, getCurrentUser, checkIsAdmin, fetchSiteConfig, fetchMediaTypes } from './supabase-client.js';
 import { DualMapEngine } from './map-engine.js';
 import { DISTRICT_COORDS, SUB_DISTRICT_COORDS } from './korea-coords.js';
-import { fetchPhotoIndex, getPhotosForItem, getDriveImageUrls, normalizeComplexKey, extractDriveFileId } from './drive-photos.js';
+import {
+  fetchPhotoIndex,
+  getPhotosForItem,
+  getDriveImageUrls,
+  normalizeComplexKey,
+  extractDriveFileId,
+  fetchComplexNotesIndex,
+  getInstallLocationForItem,
+  saveComplexInstallLocation,
+} from './drive-photos.js';
 
 const STORAGE_CART_KEY = 'admap_guest_cart_v1';
 const STORAGE_RECENT_KEY = 'admap_guest_recent_v1';
@@ -38,6 +47,7 @@ const state = {
   roadviewOpen: false,
   activeDetailItem: null,
   photoIndex: new Map(),  // complex_key -> Google Drive 설치 사진 목록 (엑셀 재업로드해도 유지!)
+  notesIndex: new Map(),  // media_code::complex_key -> 설치위치 등 수기 입력 데이터 (엑셀 재업로드해도 유지!)
   cart: [],               // [{ item, months }]
   recent: [],             // [item]
   authMode: 'login',
@@ -94,12 +104,14 @@ async function bootstrap() {
       await refreshAuthState();
     });
 
-    // 매체 데이터 & 구글 드라이브 설치 사진 인덱스 병렬 로드
-    const [, photoRes] = await Promise.all([
+    // 매체 데이터, 구글 드라이브 설치 사진, 수기 설치위치 인덱스 병렬 로드
+    const [, photoRes, notesIdx] = await Promise.all([
       loadAllMediaItems(),
       fetchPhotoIndex(),
+      fetchComplexNotesIndex(),
     ]);
     state.photoIndex = photoRes.index;
+    state.notesIndex = notesIdx;
     renderMediaChips(); // 건수 반영
     await loadUserLists();
     applyFiltersAndRender();
@@ -681,6 +693,12 @@ function openDetailModal(item) {
     specs.push({ label: '설치 동 명칭', value: item.device_detail.dong_list });
   }
 
+  // 현대HT 전자게시판 설치위치 (수기 입력 영구 보관 — 엑셀 재업로드해도 유지!)
+  const customInstallLoc = getInstallLocationForItem(state.notesIndex, item);
+  if (item.media_code === 'hyundai_ht' || customInstallLoc) {
+    specs.push({ label: '설치위치', value: customInstallLoc || '미입력' });
+  }
+
   // 추후 등록된 신규 매체의 추가 컬럼(extra_fields) 자동 표시
   if (item.extra_fields && typeof item.extra_fields === 'object') {
     for (const [k, v] of Object.entries(item.extra_fields)) {
@@ -731,6 +749,19 @@ function openDetailModal(item) {
   const photos = getPhotosForItem(state.photoIndex, item);
   const photoSectionHtml = buildDetailPhotoSection(item, photos);
 
+  // 관리자 로그인 시 현대HT 전자게시판 설치위치 직접 입력 박스 제공
+  const htInstallLocBoxHtml = (item.media_code === 'hyundai_ht' && state.isAdmin) ? `
+    <div style="margin-top:12px;padding:12px 14px;background:#fefce8;border:1.5px solid #fde047;border-radius:10px;">
+      <div style="font-size:12.5px;font-weight:800;color:#854d0e;margin-bottom:6px;">
+        📍 현대HT 설치위치 직접 입력 <span style="font-weight:500;font-size:11.5px;">(추후 엑셀 업데이트 시에도 자동 유지)</span>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <input type="text" id="detail-ht-install-loc" class="input input-sm" value="${escapeHtml(customInstallLoc)}" placeholder="예: 엘리베이터 내부 매립형 / 각 동 1층 로비 게시판" />
+        <button type="button" class="btn btn-primary btn-sm" id="btn-save-ht-install-loc">저장</button>
+      </div>
+    </div>
+  ` : '';
+
   bodyEl.innerHTML = `
     ${photoSectionHtml}
     <div class="detail-spec-grid">
@@ -741,12 +772,41 @@ function openDetailModal(item) {
         </div>
       `).join('')}
     </div>
+    ${htInstallLocBoxHtml}
     ${priceHtml}
     ${remarksHtml}
     ${coordNote}
   `;
 
   bindDetailPhotoEvents(item, photos);
+
+  // 현대HT 설치위치 직접 저장 이벤트
+  const saveLocBtn = document.getElementById('btn-save-ht-install-loc');
+  if (saveLocBtn) {
+    const doSaveLoc = async () => {
+      const val = document.getElementById('detail-ht-install-loc').value.trim();
+      saveLocBtn.disabled = true;
+      try {
+        const saved = await saveComplexInstallLocation({
+          mediaCode: item.media_code,
+          complexName: item.name,
+          installLocation: val,
+          user: state.user,
+        });
+        state.notesIndex.set(`${saved.media_code}::${saved.complex_key}`, saved);
+        showToast('설치위치가 저장되었습니다! (엑셀 업데이트 시에도 유지됩니다)', 'success');
+        openDetailModal(item);
+      } catch (err) {
+        showToast(`저장 오류: ${err.message}`, 'error');
+      } finally {
+        saveLocBtn.disabled = false;
+      }
+    };
+    saveLocBtn.addEventListener('click', doSaveLoc);
+    document.getElementById('detail-ht-install-loc')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); doSaveLoc(); }
+    });
+  }
 
   const inCart = state.cart.some(c => c.item.id === item.id);
   const cartBtn = document.getElementById('btn-detail-add-cart');
@@ -1140,7 +1200,8 @@ function exportCartToExcel() {
       '지역': [item.region_sido, item.region_sigungu, item.region_dong].filter(Boolean).join(' '),
       '주소': item.address_road || item.address_jibun || '',
       '세대수': item.households ?? '',
-      '설치수량': item.device_count ?? '',
+      '설치대수': item.device_count ?? '',
+      '설치위치': getInstallLocationForItem(state.notesIndex, item) || '',
       '단가기준': item.price_unit,
       '15초 단가(월/4주)': item.price_text || unitAmt,
       '집행기간(개월/회)': months,
