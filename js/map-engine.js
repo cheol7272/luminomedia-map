@@ -19,6 +19,7 @@ export class DualMapEngine {
     this.clusterer = null;
     this.radiusCircle = null;
     this.centerMarker = null;
+    this.searchMarker = null;
     this.roadview = null;
     this.roadviewClient = null;
     this.places = null;
@@ -308,6 +309,56 @@ export class DualMapEngine {
         weight: 3,
       }).addTo(this.map);
     }
+  }
+
+  // 검색한 주소/위치 좌표에 고정되는 검정색 핀 마커 (클러스터 미포함, 지도 이동 시 해당 주소에 고정)
+  setSearchMarker(lat, lng, label = '') {
+    this.clearSearchMarker();
+    const nLat = Number(lat);
+    const nLng = Number(lng);
+    if (!Number.isFinite(nLat) || !Number.isFinite(nLng) || !this.map) return;
+
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="44" viewBox="0 0 36 44">
+      <path d="M18 42C18 42 4 27.6 4 17C4 9.27 10.27 3 18 3C25.73 3 32 9.27 32 17C32 27.6 18 42 18 42Z" fill="#111827" stroke="#FFFFFF" stroke-width="2.5" stroke-linejoin="round"/>
+      <circle cx="18" cy="17" r="5.5" fill="#FFFFFF"/>
+    </svg>`;
+
+    if (this.mode === 'kakao') {
+      const uri = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+      const markerImage = new window.kakao.maps.MarkerImage(
+        uri,
+        new window.kakao.maps.Size(34, 42),
+        { offset: new window.kakao.maps.Point(17, 40) }
+      );
+      this.searchMarker = new window.kakao.maps.Marker({
+        position: new window.kakao.maps.LatLng(nLat, nLng),
+        image: markerImage,
+        title: label || '검색 위치',
+        zIndex: 1000,
+        clickable: false,
+      });
+      this.searchMarker.setMap(this.map);
+    } else {
+      const icon = window.L.divIcon({
+        className: 'search-anchor-pin-wrapper',
+        html: `<div class="search-anchor-pin-svg">${svg.replace('width="36" height="44"', 'width="34" height="42"')}</div>`,
+        iconSize: [34, 42],
+        iconAnchor: [17, 40],
+      });
+      this.searchMarker = window.L.marker([nLat, nLng], {
+        icon,
+        title: label || '검색 위치',
+        zIndexOffset: 2000,
+        interactive: false,
+      }).addTo(this.map);
+    }
+  }
+
+  clearSearchMarker() {
+    if (!this.searchMarker) return;
+    if (this.mode === 'kakao') this.searchMarker.setMap(null);
+    else if (this.map) this.map.removeLayer(this.searchMarker);
+    this.searchMarker = null;
   }
 
   clearRadiusCircle() {
