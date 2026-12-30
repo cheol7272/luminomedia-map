@@ -100,3 +100,51 @@ export function getPhotosForItem(photoIndex, item) {
   }
   return [...specific, ...common];
 }
+
+/**
+ * Supabase map_complex_notes 전체 조회 (현대HT 설치위치 등 엑셀 업데이트 시 영구 유지)
+ */
+export async function fetchComplexNotesIndex() {
+  const index = new Map();
+  const { data, error } = await sb
+    .from('map_complex_notes')
+    .select('*')
+    .limit(10000);
+  if (error || !data) return index;
+
+  for (const row of data) {
+    index.set(`${row.media_code}::${row.complex_key}`, row);
+  }
+  return index;
+}
+
+export function getInstallLocationForItem(notesIndex, item) {
+  if (!notesIndex || !item) return '';
+  const key = normalizeComplexKey(item.name);
+  if (!key) return '';
+  const rec = notesIndex.get(`${item.media_code}::${key}`);
+  return rec?.install_location || '';
+}
+
+export async function saveComplexInstallLocation({ mediaCode, complexName, installLocation, user }) {
+  const complexKey = normalizeComplexKey(complexName);
+  if (!complexKey) throw new Error('단지명이 올바르지 않습니다.');
+  const trimmed = (installLocation || '').trim();
+
+  const { data, error } = await sb
+    .from('map_complex_notes')
+    .upsert({
+      media_code: mediaCode,
+      complex_key: complexKey,
+      complex_name: complexName,
+      install_location: trimmed || null,
+      updated_by: user?.id || null,
+      updated_by_email: user?.email || null,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'media_code,complex_key' })
+    .select()
+    .single();
+
+  if (error) throw error;
+  return data;
+}
