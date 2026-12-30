@@ -114,7 +114,19 @@
           <!-- 검색 결과 요약 -->
           <div class="result-summary-bar">
             <span class="result-count"><span id="result-count-label">현 지도 내 매체</span> <strong id="result-count-num">0</strong>건</span>
-            <button type="button" class="btn btn-ghost btn-xs" id="btn-reset-filters">초기화</button>
+            <div style="display:flex;align-items:center;gap:4px;">
+              <button type="button" class="btn btn-outline btn-xs" id="btn-toggle-select-mode">☑ 선택하기</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-reset-filters">초기화</button>
+            </div>
+          </div>
+
+          <!-- 다중 선택 액션 바 (선택하기 모드 활성화 시 표시) -->
+          <div class="bulk-select-bar hidden" id="bulk-select-bar">
+            <label class="bulk-select-all">
+              <input type="checkbox" id="chk-select-all-visible" />
+              <span>전체선택 (<strong id="bulk-selected-count">0</strong>)</span>
+            </label>
+            <button type="button" class="btn btn-primary btn-xs" id="btn-bulk-add-cart" disabled>🛒 장바구니 담기</button>
           </div>
 
           <!-- 검색 결과 리스트 -->
