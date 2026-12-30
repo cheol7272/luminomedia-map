@@ -175,7 +175,7 @@ export function parseFocusMedia(wb, mediaTypeId, geocodeCache = new Map()) {
     const dong = cleanText(r.E);
     const addrJibun = sanitizeAddress(r.F);
     const addrRoad = sanitizeAddress(r.G);
-    const coord = resolveCoord(sido, sigungu, addrRoad || addrJibun, name, geocodeCache);
+    const coord = resolveCoord(sido, sigungu, addrRoad, name, geocodeCache, addrJibun);
 
     let pyeong = cleanText(r.K);
     if (pyeong === '0') pyeong = null;
@@ -483,7 +483,7 @@ export function parseCustomExcel(wb, mediaType, geocodeCache = new Map()) {
     let lng = cols.lng ? Number(r[cols.lng]) : NaN;
     let geocodeStatus = 'exact';
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat === 0 || lng === 0) {
-      const coord = resolveCoord(sido, sigungu, addrRoad || addrJibun, name, geocodeCache);
+      const coord = resolveCoord(sido, sigungu, addrRoad, name, geocodeCache, addrJibun);
       lat = coord.lat;
       lng = coord.lng;
       geocodeStatus = coord.status;
@@ -546,12 +546,25 @@ export function parseCustomExcel(wb, mediaType, geocodeCache = new Map()) {
   return { items, excluded, sheetName };
 }
 
-function resolveCoord(sido, sigungu, addr, name, geocodeCache) {
-  if (addr && geocodeCache && geocodeCache.has(addr)) {
-    const c = geocodeCache.get(addr);
-    return { lat: c.lat, lng: c.lng, status: 'exact' };
+function lookupCacheKey(geocodeCache, rawAddr) {
+  if (!rawAddr || !geocodeCache || !geocodeCache.size) return null;
+  const norm = String(rawAddr).replace(/\s+/g, ' ').trim();
+  if (geocodeCache.has(norm)) return geocodeCache.get(norm);
+  const noParen = norm.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  if (noParen && geocodeCache.has(noParen)) return geocodeCache.get(noParen);
+  const noComma = noParen.split(',')[0].replace(/\s+/g, ' ').trim();
+  if (noComma && geocodeCache.has(noComma)) return geocodeCache.get(noComma);
+  const beforeParen = norm.split('(')[0].split(',')[0].replace(/\s+/g, ' ').trim();
+  if (beforeParen && geocodeCache.has(beforeParen)) return geocodeCache.get(beforeParen);
+  return null;
+}
+
+function resolveCoord(sido, sigungu, addr, name, geocodeCache, addrAlt = null) {
+  const hit = lookupCacheKey(geocodeCache, addr) || lookupCacheKey(geocodeCache, addrAlt);
+  if (hit) {
+    return { lat: hit.lat, lng: hit.lng, status: 'exact' };
   }
-  const [lat, lng] = inferApproxCoord(sido, sigungu, addr, name);
+  const [lat, lng] = inferApproxCoord(sido, sigungu, addr || addrAlt, name);
   return { lat, lng, status: 'approx' };
 }
 
