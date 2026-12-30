@@ -1245,8 +1245,14 @@ function exportCartToExcel() {
   const wb = window.XLSX.utils.book_new();
   window.XLSX.utils.book_append_sheet(wb, ws, '매체_견적_리스트');
   const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-  window.XLSX.writeFile(wb, `애드맵_매체장바구니_${today}.xlsx`);
-  showToast('장바구니 엑셀 파일이 다운로드되었습니다.', 'success');
+  const filename = `애드맵_매체장바구니_${today}.xlsx`;
+  if (window.AndroidBridge && typeof window.AndroidBridge.saveBase64File === 'function') {
+    const b64 = window.XLSX.write(wb, { bookType: 'xlsx', type: 'base64' });
+    window.AndroidBridge.saveBase64File(filename, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', b64);
+  } else {
+    window.XLSX.writeFile(wb, filename);
+    showToast('장바구니 엑셀 파일이 다운로드되었습니다.', 'success');
+  }
 }
 
 // ============================================================================
