@@ -28,6 +28,7 @@ const state = {
   selectedMediaIds: new Set(),
   selectedBuildingType: '',
   keyword: '',
+  focusKeyword: '',       // 방금 검색한 단지명을 리스트 최상단 우선 노출 (지도 마커는 숨기지 않음!)
   radiusM: 0,
   radiusCenter: null,
   boundsOnly: true,       // 기본값 ON: 지도 이동/확대 시 현 지도 내 매체 자동 갱신
@@ -74,6 +75,7 @@ async function bootstrap() {
         if (!state.boundsOnly) return;
         clearTimeout(state._boundsTimer);
         state._boundsTimer = setTimeout(() => {
+          state.focusKeyword = '';
           applyFiltersAndRender();
         }, 120);
       },
@@ -287,7 +289,8 @@ function applyFiltersAndRender() {
 
   for (const it of state.allItems) {
     if (state.selectedBuildingType && it.building_type !== state.selectedBuildingType) continue;
-    if (kw && !it._searchBlob.includes(kw)) continue;
+    // 현 지도 자동검색 ON일 때는 지도 내 모든 매체를 그대로 노출 (키워드 때문에 주변 단지가 사라지는 현상 방지!)
+    if (!state.boundsOnly && kw && !it._searchBlob.includes(kw)) continue;
     if (bounds) {
       if (it.lat < bounds.minLat || it.lat > bounds.maxLat || it.lng < bounds.minLng || it.lng > bounds.maxLng) continue;
     }
@@ -304,8 +307,16 @@ function applyFiltersAndRender() {
     filtered.push(dist !== null ? { ...it, _dist: Math.round(dist) } : it);
   }
 
+  const fk = state.focusKeyword.trim().toLowerCase();
   if (refCenter) {
-    filtered.sort((a, b) => (a._dist ?? 999999) - (b._dist ?? 999999));
+    filtered.sort((a, b) => {
+      if (fk) {
+        const aHit = (a.name || '').toLowerCase().includes(fk) ? 0 : 1;
+        const bHit = (b.name || '').toLowerCase().includes(fk) ? 0 : 1;
+        if (aHit !== bHit) return aHit - bHit;
+      }
+      return (a._dist ?? 999999) - (b._dist ?? 999999);
+    });
   }
 
   if (useRadius) {
@@ -453,6 +464,7 @@ function getMedianCoord(items) {
 async function executeKeywordSearch(rawKw) {
   const kw = rawKw.trim();
   state.keyword = kw;
+  state.focusKeyword = '';
   document.getElementById('search-keyword').value = kw;
 
   if (!kw) {
@@ -460,10 +472,28 @@ async function executeKeywordSearch(rawKw) {
     return;
   }
 
+  const moveAndShowAll = (lat, lng, zoom, focusKw = '') => {
+    state.keyword = ''; // 현 지도 내 모든 매체를 빠짐없이 노출!
+    state.focusKeyword = focusKw;
+    state.engine.setCenter(lat, lng, zoom);
+    if (state.radiusM > 0) state.radiusCenter = { lat, lng };
+    setTimeout(() => applyFiltersAndRender(), 220);
+  };
+
   const kwLower = kw.toLowerCase();
   const baseKw = kw.replace(/(시|군|구|동|읍|면)$/, '');
 
-  // 1. 시/군/구 단위 검색: 실제 매체 단지들의 밀집 중심(중앙값)으로 이동 (시청/산간 공원 0건 방지!)
+  // 0. 지하철역·터미널·학교·병원·공원·시장·도로명 등 장소성 키워드는 카카오 장소/주소 검색 최우선!
+  const isPlaceLike = /(역|터미널|공항|대학교|대학|초교|초등학교|중학교|고등학교|병원|구청|시청|군청|공원|시장|IC|JC|로\s*\d+|길\s*\d+)$/i.test(kw);
+  if (isPlaceLike) {
+    const kakaoPlace = await state.engine.searchPlace(kw);
+    if (kakaoPlace) {
+      moveAndShowAll(kakaoPlace.lat, kakaoPlace.lng, 13);
+      return;
+    }
+  }
+
+  // 1. 시/군/구 단위 검색: 실제 매체 단지들의 밀집 중심(중앙값)으로 이동 (산간/외곽 시청 0건 방지)
   const sigunguMatches = state.allItems.filter(it => {
     const sg = (it.region_sigungu || '').trim();
     if (!sg) return false;
@@ -472,11 +502,7 @@ async function executeKeywordSearch(rawKw) {
   if (sigunguMatches.length >= 3 && (/(시|군|구)$/.test(kw) || sigunguMatches.some(it => it.region_sigungu === `${kw}시` || it.region_sigungu === `${kw}구`))) {
     const center = getMedianCoord(sigunguMatches);
     if (center) {
-      state.keyword = '';
-      const zoom = /(구)$/.test(kw) ? 13 : 12; // 시/군은 넓게(12), 구는 적당히(13)
-      state.engine.setCenter(center.lat, center.lng, zoom);
-      if (state.radiusM > 0) state.radiusCenter = center;
-      setTimeout(() => applyFiltersAndRender(), 200);
+      moveAndShowAll(center.lat, center.lng, /(구)$/.test(kw) ? 13 : 12);
       return;
     }
   }
@@ -491,10 +517,7 @@ async function executeKeywordSearch(rawKw) {
     if (dongMatches.length > 0) {
       const center = getMedianCoord(dongMatches);
       if (center) {
-        state.keyword = '';
-        state.engine.setCenter(center.lat, center.lng, 13);
-        if (state.radiusM > 0) state.radiusCenter = center;
-        setTimeout(() => applyFiltersAndRender(), 200);
+        moveAndShowAll(center.lat, center.lng, 13);
         return;
       }
     }
@@ -505,52 +528,46 @@ async function executeKeywordSearch(rawKw) {
     if (kw === key || (kw.length >= 2 && key === `${kw}동`)) {
       const subMatches = state.allItems.filter(it => it._searchBlob.includes(kwLower));
       const center = subMatches.length >= 2 ? getMedianCoord(subMatches) : { lat: coords[0], lng: coords[1] };
-      state.keyword = '';
-      state.engine.setCenter(center.lat, center.lng, 13);
-      if (state.radiusM > 0) state.radiusCenter = center;
-      setTimeout(() => applyFiltersAndRender(), 200);
+      moveAndShowAll(center.lat, center.lng, 13);
       return;
     }
   }
 
-  // 4. 특정 단지명/주소 직접 일치 검색 (전국 데이터에서 찾아 정확한 건물로 이동)
-  const directMatches = state.allItems.filter(it =>
-    state.selectedMediaIds.has(it.media_type_id) &&
-    (!state.selectedBuildingType || it.building_type === state.selectedBuildingType) &&
-    it._searchBlob.includes(kwLower)
+  // 4. 특정 단지명 직접 일치 검색 → 해당 단지로 이동하되 주변 매체도 함께 노출 + 검색 단지를 목록 최상단 표시
+  const nameMatches = state.allItems.filter(it =>
+    (it.name || '').toLowerCase().includes(kwLower)
   );
-  if (directMatches.length > 0) {
-    const target = directMatches[0];
-    state.engine.setCenter(target.lat, target.lng, directMatches.length > 10 ? 13 : 15);
-    if (state.radiusM > 0) state.radiusCenter = { lat: target.lat, lng: target.lng };
-    setTimeout(() => applyFiltersAndRender(), 200);
+  if (nameMatches.length > 0) {
+    const target = nameMatches[0];
+    moveAndShowAll(target.lat, target.lng, nameMatches.length > 10 ? 13 : 15, kw);
     return;
   }
 
-  // 5. 지하철역·랜드마크·일반 주소 → 카카오 장소/주소 검색
+  // 5. 그 외 모든 키워드(장소/주소/상권명 등) → 카카오 장소/주소 검색으로 이동 후 주변 매체 전체 노출
   const kakaoPlace = await state.engine.searchPlace(kw);
   if (kakaoPlace) {
-    state.keyword = '';
     const targetZoom = /(동|읍|면|구|시)$/.test(kw) ? 13 : 14;
-    state.engine.setCenter(kakaoPlace.lat, kakaoPlace.lng, targetZoom);
-    if (state.radiusM > 0) state.radiusCenter = { lat: kakaoPlace.lat, lng: kakaoPlace.lng };
-    setTimeout(() => applyFiltersAndRender(), 200);
+    moveAndShowAll(kakaoPlace.lat, kakaoPlace.lng, targetZoom);
     return;
   }
 
-  // 6. 시/군/구 폴백 사전
+  // 6. 주소/비고 부분 일치 폴백
+  const addrMatch = state.allItems.find(it => it._searchBlob.includes(kwLower));
+  if (addrMatch) {
+    moveAndShowAll(addrMatch.lat, addrMatch.lng, 14, kw);
+    return;
+  }
+
+  // 7. 시/군/구 폴백 사전
   for (const [key, coords] of Object.entries(DISTRICT_COORDS)) {
     if (!key.includes('_') && (kw === key || kw.includes(key))) {
-      state.keyword = '';
-      state.engine.setCenter(coords[0], coords[1], 12);
-      if (state.radiusM > 0) state.radiusCenter = { lat: coords[0], lng: coords[1] };
-      setTimeout(() => applyFiltersAndRender(), 200);
+      moveAndShowAll(coords[0], coords[1], 12);
       return;
     }
   }
 
   applyFiltersAndRender();
-  showToast(`"${kw}" 검색 결과가 없습니다.`, 'warning');
+  showToast(`"${kw}" 위치를 찾을 수 없습니다.`, 'warning');
 }
 
 // ============================================================================
