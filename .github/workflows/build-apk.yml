@@ -1,0 +1,68 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'android/**'
+      - '.github/workflows/build-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Accept Android SDK licenses & install API 34
+        run: |
+          export ANDROID_SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
+          SDKMGR="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMGR" --licenses > /dev/null || true
+          "$SDKMGR" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build AdMap APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon
+
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk LuminoMedia-AdMap.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LuminoMedia-AdMap-APK
+          path: LuminoMedia-AdMap.apk
+
+      - name: Publish APK Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: 루미노미디어 애드맵 v1.0.0 (Android APK)
+          body: |
+            루미노미디어 전국 옥외광고 매체 지도 **애드맵 (AdMap)** 안드로이드 설치 파일 (v1.0.0)
+            - 5개 매체 9,702개 단지 카카오맵 정밀 좌표 매핑 및 실시간 지도 검색
+            - 현 지도 내 매체 다중 선택 → 장바구니 담기 및 엑셀(.xlsx) 다운로드 지원
+            - 단지별 구글 드라이브 설치 사진 갤러리 및 현대HT 설치위치 관리
+            - 광고문의 전화 바로 걸기 (1566-5872) 및 관리자 엑셀 업로드 지원
+            - 웹 주소: https://cheol7272.github.io/luminomedia-map/
+          files: LuminoMedia-AdMap.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
