@@ -157,13 +157,21 @@ export class DualMapEngine {
   }
 
   setCenter(lat, lng, zoom) {
-    this._lastCenter = { lat, lng };
+    const nLat = Number(lat);
+    const nLng = Number(lng);
+    if (!Number.isFinite(nLat) || !Number.isFinite(nLng)) return;
+    this._lastCenter = { lat: nLat, lng: nLng };
     if (!this.map) return;
     if (this.mode === 'kakao') {
-      this.map.setCenter(new window.kakao.maps.LatLng(lat, lng));
-      if (zoom) this.map.setLevel(Math.max(1, Math.min(13, 18 - zoom)));
+      const target = new window.kakao.maps.LatLng(nLat, nLng);
+      // 레벨 변경을 먼저 적용한 뒤 중심을 고정해야 줌 전환 중 중심 이탈이 없음
+      if (zoom) {
+        const kakaoLevel = Math.max(1, Math.min(13, 18 - zoom));
+        this.map.setLevel(kakaoLevel, { animate: false });
+      }
+      this.map.setCenter(target);
     } else {
-      this.map.setView([lat, lng], zoom || this.map.getZoom(), { animate: true });
+      this.map.setView([nLat, nLng], zoom || this.map.getZoom(), { animate: false });
     }
   }
 
