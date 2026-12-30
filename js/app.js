@@ -666,13 +666,13 @@ function openDetailModal(item) {
   if (item.floors) specs.push({ label: '건물 층수', value: `${item.floors}층` });
   if (item.built_year) specs.push({ label: '준공/입주년도', value: `${item.built_year}년` });
 
-  // 대수/모니터 수 (포커스미디어는 device_count=null이므로 자동 미표기!)
+  // 설치대수 (포커스미디어 판매수량 포함)
   if (item.device_count !== null && item.device_count !== undefined) {
     let devText = `${formatNumber(item.device_count)}대`;
     if (item.device_detail?.inside !== undefined || item.device_detail?.lobby !== undefined) {
       devText += ` (내부 ${formatNumber(item.device_detail.inside || 0)} / 대기공간 ${formatNumber(item.device_detail.lobby || 0)})`;
     }
-    specs.push({ label: '설치 수량', value: devText });
+    specs.push({ label: '설치대수', value: devText });
   }
   if (item.device_detail?.video_guide) {
     specs.push({ label: '영상 제작 가이드', value: item.device_detail.video_guide });
