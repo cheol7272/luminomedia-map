@@ -382,34 +382,35 @@ async function executeKeywordSearch(rawKw) {
     return;
   }
 
-  // 1. 카카오 장소검색 우선 시도 (카카오 모드일 때 — 장소로 이동 후 주변 현 지도 매체 전체 표시)
-  const kakaoPlace = await state.engine.searchPlace(kw);
-  if (kakaoPlace) {
-    state.keyword = '';
-    state.engine.setCenter(kakaoPlace.lat, kakaoPlace.lng, 15);
-    if (state.radiusM > 0) state.radiusCenter = { lat: kakaoPlace.lat, lng: kakaoPlace.lng };
-    setTimeout(() => applyFiltersAndRender(), 180);
-    return;
-  }
-
-  // 2. 신도시·주요 동 좌표 우선 매칭 (송도동, 배곧동, 동탄, 청라, 위례, 판교 등)
+  // 1. 신도시·주요 동 좌표 우선 매칭 (송도동, 배곧동, 동탄, 청라, 위례, 판교 등 — 아파트 밀집 중심 + 동 전체가 보이는 줌 13)
   for (const [key, coords] of Object.entries(SUB_DISTRICT_COORDS)) {
     if (kw === key || kw.includes(key) || (kw.length >= 2 && key.includes(kw))) {
       state.keyword = '';
-      state.engine.setCenter(coords[0], coords[1], 14);
+      state.engine.setCenter(coords[0], coords[1], 13);
       if (state.radiusM > 0) state.radiusCenter = { lat: coords[0], lng: coords[1] };
-      setTimeout(() => applyFiltersAndRender(), 180);
+      setTimeout(() => applyFiltersAndRender(), 200);
       return;
     }
   }
 
-  // 2-2. 시/군/구 지역 좌표 사전 매칭 (해당 지역으로 지도 이동 후 현 지도 내 모든 매체 표시)
+  // 2. 카카오 장소/주소 검색 (카카오맵 모드일 때 — 주변 매체가 잘 보이도록 줌 13~14 적용)
+  const kakaoPlace = await state.engine.searchPlace(kw);
+  if (kakaoPlace) {
+    state.keyword = '';
+    const targetZoom = /(동|읍|면|구|시)$/.test(kw) ? 13 : 14;
+    state.engine.setCenter(kakaoPlace.lat, kakaoPlace.lng, targetZoom);
+    if (state.radiusM > 0) state.radiusCenter = { lat: kakaoPlace.lat, lng: kakaoPlace.lng };
+    setTimeout(() => applyFiltersAndRender(), 200);
+    return;
+  }
+
+  // 3. 시/군/구 지역 좌표 사전 매칭
   for (const [key, coords] of Object.entries(DISTRICT_COORDS)) {
     if (!key.includes('_') && (kw === key || kw.includes(key) || key.includes(kw))) {
       state.keyword = '';
-      state.engine.setCenter(coords[0], coords[1], 14);
+      state.engine.setCenter(coords[0], coords[1], 13);
       if (state.radiusM > 0) state.radiusCenter = { lat: coords[0], lng: coords[1] };
-      setTimeout(() => applyFiltersAndRender(), 180);
+      setTimeout(() => applyFiltersAndRender(), 200);
       return;
     }
   }
