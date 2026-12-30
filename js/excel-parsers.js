@@ -207,7 +207,7 @@ export function parseFocusMedia(wb, mediaTypeId, geocodeCache = new Map()) {
       monthly_price_15s: parseNumOrNull(r.P),
       unit_price_30s: null,
       monthly_price_30s: null,
-      price_unit: '4주',
+      price_unit: '월',
       price_text: null,
       is_premium: cleanText(r.Q) === 'O',
       install_status: 'active',
