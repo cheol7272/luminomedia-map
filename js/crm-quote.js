@@ -131,9 +131,10 @@ function getQuoteTemplate(settings) {
 }
 
 // 장바구니 → 루미노미디어 견적서 항목 + [별첨] 엘리베이터 리스트 생성
-function buildCartQuoteItems(cart, notesIndex, mode = 'grouped', overrideMonths = null) {
+function buildCartQuoteItems(cart, notesIndex, mode = 'grouped', overrideMonths = null, customPeriodLabel = '') {
   const items = [];
   const resolveMonths = (m) => (overrideMonths && overrideMonths > 0 ? overrideMonths : (Number(m) || 1));
+  const formatPeriodText = (m) => (customPeriodLabel && customPeriodLabel.trim() ? customPeriodLabel.trim() : `${m}개월`);
 
   if (mode === 'grouped') {
     const byMedia = new Map();
@@ -157,7 +158,7 @@ function buildCartQuoteItems(cart, notesIndex, mode = 'grouped', overrideMonths 
       g.monthlySum += Number(item.monthly_price_15s || 0);
     }
     for (const g of byMedia.values()) {
-      const periodLabel = `${g.months}개월`;
+      const periodLabel = formatPeriodText(g.months);
       items.push({
         branch: `${g.count}개 단지`,
         name: g.mediaName,
@@ -165,7 +166,7 @@ function buildCartQuoteItems(cart, notesIndex, mode = 'grouped', overrideMonths 
         period: periodLabel,
         unitPrice: g.monthlySum,
         qty: g.months,
-        amount: g.monthlySum * g.months,
+        amount: Math.round(g.monthlySum * g.months),
         note: g.totalHouseholds > 0 ? `총 ${formatNumber(g.totalHouseholds)}세대 · 별첨 리스트 참조` : '별첨 리스트 참조',
       });
     }
@@ -173,7 +174,7 @@ function buildCartQuoteItems(cart, notesIndex, mode = 'grouped', overrideMonths 
     for (const { item, months } of cart) {
       const m = resolveMonths(months);
       const unitAmt = Number(item.monthly_price_15s || 0);
-      const periodLabel = `${m}개월`;
+      const periodLabel = formatPeriodText(m);
       const loc = getInstallLocationForItem(notesIndex, item);
       items.push({
         branch: [item.region_sigungu, item.region_dong].filter(Boolean).join(' ') || item.region_sido || '',
@@ -182,7 +183,7 @@ function buildCartQuoteItems(cart, notesIndex, mode = 'grouped', overrideMonths 
         period: periodLabel,
         unitPrice: unitAmt,
         qty: m,
-        amount: unitAmt * m,
+        amount: Math.round(unitAmt * m),
         note: loc || item.install_status_label || '',
       });
     }
@@ -193,7 +194,7 @@ function buildCartQuoteItems(cart, notesIndex, mode = 'grouped', overrideMonths 
   const lines = cart.map(({ item, months }, idx) => {
     const m = resolveMonths(months);
     const unitAmt = Number(item.monthly_price_15s || 0);
-    const periodLabel = `${m}개월`;
+    const periodLabel = formatPeriodText(m);
     const region = [item.region_sido, item.region_sigungu, item.region_dong].filter(Boolean).join(' ');
     const loc = getInstallLocationForItem(notesIndex, item) || '-';
     return [
@@ -206,7 +207,7 @@ function buildCartQuoteItems(cart, notesIndex, mode = 'grouped', overrideMonths 
       item.device_count ? `${formatNumber(item.device_count)}대` : '-',
       loc,
       periodLabel,
-      `${formatNumber(unitAmt * m)}원`,
+      `${formatNumber(Math.round(unitAmt * m))}원`,
     ].join('\t');
   });
 
@@ -594,7 +595,7 @@ export async function openCrmQuoteModal({ cart, notesIndex, user, onNeedLogin })
       <!-- 집행 개월 수 선택 -->
       <div class="qt-period-box">
         <div class="qt-subpanel-head">
-          <span>📅 집행 개월 수 선택</span>
+          <span>📅 집행 기간(개월 수) 선택</span>
           <span class="text-muted" id="qt-period-hint">모든 매체 1개월 단위 통일</span>
         </div>
         <div class="qt-chip-row" id="qt-months-chips">
@@ -604,10 +605,15 @@ export async function openCrmQuoteModal({ cart, notesIndex, user, onNeedLogin })
           <button type="button" class="qt-chip-btn" data-months="3">3개월</button>
           <button type="button" class="qt-chip-btn" data-months="6">6개월</button>
           <button type="button" class="qt-chip-btn" data-months="12">12개월</button>
-          <div class="qt-inline-input-wrap">
-            <input type="number" id="qt-months-custom" class="input input-sm" min="1" max="36" step="1" placeholder="직접" style="width:68px;text-align:right;" />
+          <button type="button" class="qt-chip-btn" data-months="custom">기타</button>
+        </div>
+        <div id="qt-months-custom-wrap" style="display:none;margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);gap:8px;flex-wrap:wrap;align-items:center;">
+          <div class="qt-inline-input-wrap" style="margin-left:0;">
+            <span style="font-size:12px;color:var(--text-muted);">직접 입력:</span>
+            <input type="number" id="qt-months-custom" class="input input-sm" min="0.5" max="60" step="0.5" placeholder="예: 4" style="width:76px;text-align:right;" />
             <span>개월</span>
           </div>
+          <input type="text" id="qt-period-custom-text" class="input input-sm" style="flex:1;min-width:180px;" placeholder="기간 표기 직접 입력 (선택 · 예: 2주, 45일, 2027.01~04)" />
         </div>
       </div>
 
@@ -682,11 +688,15 @@ export async function openCrmQuoteModal({ cart, notesIndex, user, onNeedLogin })
 
   let savedQuoteId = `qt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   let selectedMonthsOverride = 0; // 0 = 장바구니 각 항목 개월 유지
+  let isCustomPeriodMode = false;
 
   const buildCurrentQuoteObj = () => {
     const mode = document.getElementById('qt-item-mode').value;
     const overrideMonths = selectedMonthsOverride > 0 ? selectedMonthsOverride : null;
-    const { items, apartmentListText } = buildCartQuoteItems(cart, notesIndex, mode, overrideMonths);
+    const customPeriodLabel = isCustomPeriodMode
+      ? (document.getElementById('qt-period-custom-text')?.value.trim() || '')
+      : '';
+    const { items, apartmentListText } = buildCartQuoteItems(cart, notesIndex, mode, overrideMonths, customPeriodLabel);
     const rawSub = items.reduce((acc, it) => acc + Math.round(Number(it.amount || 0)), 0);
     const discountPercent = Math.min(100, Math.max(0, Number(document.getElementById('qt-discount-pct')?.value) || 0));
     const discount = Math.round(rawSub * (discountPercent / 100));
@@ -696,16 +706,19 @@ export async function openCrmQuoteModal({ cart, notesIndex, user, onNeedLogin })
     const totalAmount = supplyAmount + vatAmount;
     const rawTotalWithVat = vatIncluded ? Math.round(rawSub * 1.1) : rawSub;
 
-    const adPeriodText = overrideMonths
-      ? `${overrideMonths}개월 (총 ${cart.length}개 단지)`
-      : (() => {
-          const uniq = Array.from(new Set(cart.map(c => Number(c.months) || 1)));
-          return uniq.length === 1 ? `${uniq[0]}개월 (총 ${cart.length}개 단지)` : `총 ${cart.length}개 단지`;
-        })();
+    const adPeriodText = customPeriodLabel
+      ? `${customPeriodLabel} (총 ${cart.length}개 단지)`
+      : (overrideMonths
+          ? `${overrideMonths}개월 (총 ${cart.length}개 단지)`
+          : (() => {
+              const uniq = Array.from(new Set(cart.map(c => Number(c.months) || 1)));
+              return uniq.length === 1 ? `${uniq[0]}개월 (총 ${cart.length}개 단지)` : `총 ${cart.length}개 단지`;
+            })());
 
     const cartSummaryText = cart.slice(0, 30).map(({ item, months }, idx) => {
       const m = overrideMonths || Number(months) || 1;
-      return `${idx + 1}. [${item.media_name}] ${item.name} (${item.region_sigungu || ''} · ${item.device_count ? item.device_count + '대' : '15초'} · ${m}개월)`;
+      const pTxt = customPeriodLabel || `${m}개월`;
+      return `${idx + 1}. [${item.media_name}] ${item.name} (${item.region_sigungu || ''} · ${item.device_count ? item.device_count + '대' : '15초'} · ${pTxt})`;
     }).join('\n') + (cart.length > 30 ? `\n... 외 ${cart.length - 30}개 단지` : '');
 
     return {
@@ -769,30 +782,48 @@ export async function openCrmQuoteModal({ cart, notesIndex, user, onNeedLogin })
     }
     const periodHintEl = document.getElementById('qt-period-hint');
     if (periodHintEl) {
-      periodHintEl.textContent = selectedMonthsOverride > 0
-        ? `전체 ${cart.length}개 단지에 ${selectedMonthsOverride}개월 일괄 적용 중`
-        : `장바구니 설정 개월 수 적용 중 (모든 매체 개월 단위)`;
+      const customLbl = isCustomPeriodMode ? (document.getElementById('qt-period-custom-text')?.value.trim() || '') : '';
+      if (isCustomPeriodMode) {
+        const labelStr = customLbl || (selectedMonthsOverride > 0 ? `${selectedMonthsOverride}개월` : '직접 입력');
+        periodHintEl.textContent = `기타 직접 입력 적용 중 (${labelStr})`;
+      } else {
+        periodHintEl.textContent = selectedMonthsOverride > 0
+          ? `전체 ${cart.length}개 단지에 ${selectedMonthsOverride}개월 일괄 적용 중`
+          : `장바구니 설정 개월 수 적용 중 (모든 매체 개월 단위)`;
+      }
     }
     document.getElementById('qt-live-preview-doc').innerHTML = buildQuoteDocHtml(q, crm.settings);
   };
 
-  // 개월 수 칩 & 직접 입력 바인딩
+  // 개월 수 칩 & 기타 직접 입력 바인딩
   const monthsChips = bodyEl.querySelectorAll('#qt-months-chips .qt-chip-btn');
+  const monthsCustomWrap = document.getElementById('qt-months-custom-wrap');
   const monthsCustomInput = document.getElementById('qt-months-custom');
+  const periodCustomText = document.getElementById('qt-period-custom-text');
   monthsChips.forEach(btn => {
     btn.addEventListener('click', () => {
-      selectedMonthsOverride = Number(btn.dataset.months) || 0;
+      const val = btn.dataset.months;
       monthsChips.forEach(b => b.classList.toggle('active', b === btn));
-      if (monthsCustomInput) monthsCustomInput.value = selectedMonthsOverride > 0 ? String(selectedMonthsOverride) : '';
+      if (val === 'custom') {
+        isCustomPeriodMode = true;
+        if (monthsCustomWrap) monthsCustomWrap.style.display = 'flex';
+        const curNum = Math.max(0, Math.min(60, Number(monthsCustomInput?.value) || 0));
+        selectedMonthsOverride = curNum;
+        setTimeout(() => monthsCustomInput?.focus(), 30);
+      } else {
+        isCustomPeriodMode = false;
+        if (monthsCustomWrap) monthsCustomWrap.style.display = 'none';
+        selectedMonthsOverride = Number(val) || 0;
+      }
       refreshPreview();
     });
   });
   monthsCustomInput?.addEventListener('input', () => {
-    const v = Math.max(0, Math.min(36, parseInt(monthsCustomInput.value, 10) || 0));
+    const v = Math.max(0, Math.min(60, Number(monthsCustomInput.value) || 0));
     selectedMonthsOverride = v;
-    monthsChips.forEach(b => b.classList.toggle('active', Number(b.dataset.months) === v));
     refreshPreview();
   });
+  periodCustomText?.addEventListener('input', refreshPreview);
 
   // 추가 할인 (%) 칩 & 직접 입력 바인딩
   const discChips = bodyEl.querySelectorAll('#qt-discount-chips .qt-chip-btn');
