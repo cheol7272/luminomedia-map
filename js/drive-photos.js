@@ -1,0 +1,102 @@
+import { sb } from './supabase-client.js';
+
+/**
+ * 단지명 정규화 키 (엑셀 재업로드·매체별 표기 차이와 무관하게 사진을 영구 유지/매칭)
+ * 예: "서울_래미안 원베일리", "래미안원베일리_L" -> "래미안원베일리"
+ */
+export function normalizeComplexKey(name) {
+  if (!name) return '';
+  return String(name)
+    .trim()
+    .replace(/^(서울|경기|인천|부산|대구|대전|광주|울산|세종|강원|충북|충남|전북|전남|경북|경남|제주)_/, '')
+    .replace(/_L$/i, '')
+    .replace(/\s+/g, '')
+    .replace(/[()\[\]·\-_,./]/g, '')
+    .toLowerCase();
+}
+
+/**
+ * 구글 드라이브 공유 링크 / URL / 파일 ID에서 File ID 추출
+ */
+export function extractDriveFileId(input) {
+  if (!input) return null;
+  const s = String(input).trim();
+  if (!s) return null;
+
+  // 1. /file/d/<ID>/ 또는 /d/<ID>
+  let m = s.match(/\/(?:file\/)?d\/([a-zA-Z0-9_-]{15,60})/);
+  if (m) return m[1];
+
+  // 2. ?id=<ID> 또는 &id=<ID>
+  m = s.match(/[?&]id=([a-zA-Z0-9_-]{15,60})/);
+  if (m) return m[1];
+
+  // 3. 순수 파일 ID만 붙여넣은 경우
+  if (/^[a-zA-Z0-9_-]{20,60}$/.test(s)) return s;
+
+  return null;
+}
+
+/**
+ * 구글 드라이브 File ID → 브라우저 안정적 이미지 URL 생성
+ */
+export function getDriveImageUrls(fileId) {
+  const id = encodeURIComponent(fileId);
+  return {
+    thumb: `https://drive.google.com/thumbnail?id=${id}&sz=w400`,
+    full: `https://drive.google.com/thumbnail?id=${id}&sz=w1400`,
+    fallback: `https://lh3.googleusercontent.com/d/${id}=w1400`,
+    viewUrl: `https://drive.google.com/file/d/${id}/view`,
+  };
+}
+
+/**
+ * Supabase map_complex_photos 전체 조회 및 complex_key 인덱스 구축
+ */
+export async function fetchPhotoIndex() {
+  const index = new Map();
+  const list = [];
+  const { data, error } = await sb
+    .from('map_complex_photos')
+    .select('*')
+    .order('sort_order', { ascending: true })
+    .order('created_at', { ascending: false })
+    .limit(10000);
+
+  if (error || !data) return { index, list };
+
+  for (const row of data) {
+    list.push(row);
+    if (!index.has(row.complex_key)) index.set(row.complex_key, []);
+    index.get(row.complex_key).push(row);
+  }
+  return { index, list };
+}
+
+/**
+ * 특정 매체 아이템에 매칭되는 설치 사진 목록 반환
+ * 우선순위: 1) 해당 매체 전용 사진 (media_code 일치) → 2) 단지 공통 사진 (media_code === null)
+ */
+export function getPhotosForItem(photoIndex, item) {
+  if (!photoIndex || !item) return [];
+  const key = normalizeComplexKey(item.name);
+  if (!key) return [];
+  const candidates = photoIndex.get(key) || [];
+  if (!candidates.length) return [];
+
+  const specific = [];
+  const common = [];
+  const seen = new Set();
+
+  for (const p of candidates) {
+    if (seen.has(p.drive_file_id)) continue;
+    if (p.media_code && p.media_code === item.media_code) {
+      specific.push(p);
+      seen.add(p.drive_file_id);
+    } else if (!p.media_code) {
+      common.push(p);
+      seen.add(p.drive_file_id);
+    }
+  }
+  return [...specific, ...common];
+}
