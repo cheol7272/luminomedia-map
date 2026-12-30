@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>애드맵 관리자 콘솔 (DB·엑셀 관리)</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+  <link rel="stylesheet" href="./css/common.css" />
+  <link rel="stylesheet" href="./css/admin.css" />
+</head>
+<body>
+  <!-- 관리자 로그인 화면 -->
+  <div class="admin-login-screen" id="admin-login-screen">
+    <div class="admin-login-card">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+        <span class="badge badge-info">AdMap Admin</span>
+        <a href="./index.html" class="text-sm text-muted">← 지도 페이지로 돌아가기</a>
+      </div>
+      <h1>관리자 로그인</h1>
+      <p>등록된 관리자 계정(Supabase Auth)으로 로그인하여 엑셀 DB와 지도 설정을 관리하세요.</p>
+
+      <form id="admin-login-form" style="display:flex;flex-direction:column;gap:12px;">
+        <div>
+          <label class="field-label">관리자 이메일</label>
+          <input type="email" id="admin-email" class="input" required value="cheol7272@gmail.com" placeholder="cheol7272@gmail.com" />
+        </div>
+        <div>
+          <label class="field-label">비밀번호</label>
+          <input type="password" id="admin-password" class="input" required placeholder="Supabase 계정 비밀번호" />
+        </div>
+        <div id="admin-login-error" class="text-sm" style="color:var(--danger);display:none;"></div>
+        <button type="submit" class="btn btn-primary btn-lg" id="btn-admin-login">관리자 콘솔 입장</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 관리자 대시보드 메인 레이아웃 -->
+  <div class="admin-layout hidden" id="admin-app">
+    <aside class="admin-nav">
+      <div class="admin-nav-brand">
+        <h2>⚙️ 애드맵 관리자</h2>
+        <span>옥외광고 매체 DB 관리 콘솔</span>
+      </div>
+      <nav class="admin-nav-menu">
+        <button type="button" class="admin-nav-btn active" data-section="dashboard">📊 대시보드 & DB 동기화</button>
+        <button type="button" class="admin-nav-btn" data-section="upload">📤 매체별 엑셀 DB 갱신</button>
+        <button type="button" class="admin-nav-btn" data-section="new-media">➕ 신규 매체 추가 (5·6번+)</button>
+        <button type="button" class="admin-nav-btn" data-section="photos">📸 설치 사진 관리 (드라이브)</button>
+        <button type="button" class="admin-nav-btn" data-section="items">🗂️ 매체 · 단지 데이터 관리</button>
+        <button type="button" class="admin-nav-btn" data-section="settings">🗺️ 카카오맵 · 정밀좌표 설정</button>
+      </nav>
+      <div class="admin-nav-footer">
+        <div id="nav-admin-email" style="color:#fff;font-weight:700;word-break:break-all;"></div>
+        <div style="display:flex;gap:6px;">
+          <a href="./index.html" class="btn btn-outline btn-xs" style="flex:1;background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.2);">🗺️ 지도 보기</a>
+          <button type="button" class="btn btn-danger-soft btn-xs" id="btn-admin-logout">로그아웃</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="admin-main">
+      <!-- 1. 대시보드 섹션 -->
+      <section id="sec-dashboard">
+        <div class="page-header">
+          <div>
+            <h1>대시보드 & Supabase DB 현황</h1>
+            <p>현재 등록된 매체별 설치 단지 현황과 초기 4개 엑셀 파일 일괄 동기화를 관리합니다.</p>
+          </div>
+          <button type="button" class="btn btn-outline" id="btn-refresh-dashboard">🔄 새로고침</button>
+        </div>
+
+        <!-- 원클릭 초기 4개 엑셀 DB Supabase 동기화 배너 -->
+        <div class="sync-banner" id="initial-sync-banner">
+          <div>
+            <h3>🚀 초기 4개 엑셀 파일 (총 9,702건) → Supabase DB 일괄 적재</h3>
+            <p>미디어믿(869) · 포커스미디어(5,017) · 타운보드S(3,326) · 타운보드L(330) · 현대HT(160) 데이터를 Supabase DB에 한 번에 저장합니다.</p>
+            <div class="progress-wrap hidden" id="sync-progress-wrap" style="max-width:520px;">
+              <div class="progress-track" style="background:rgba(255,255,255,0.22);">
+                <div class="progress-bar" id="sync-progress-bar" style="background:#38bdf8;"></div>
+              </div>
+              <div class="progress-text" style="color:#e0f2fe;"><span id="sync-progress-msg">준비 중...</span><span id="sync-progress-pct">0%</span></div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-lg" style="background:#fff;color:#1e3a8a;font-weight:800;" id="btn-sync-bundled-db">
+            Supabase DB 일괄 적재 실행
+          </button>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">등록된 매체 종류</div>
+            <div class="kpi-val" id="kpi-media-count">-</div>
+            <div class="kpi-sub">추후 5번·6번+ 무제한 추가 가능</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Supabase 적재 단지 수</div>
+            <div class="kpi-val" id="kpi-item-count">-</div>
+            <div class="kpi-sub" id="kpi-item-sub">확인 중...</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">정밀 좌표(카카오) 완료</div>
+            <div class="kpi-val" id="kpi-exact-count">-</div>
+            <div class="kpi-sub">설정 탭에서 일괄 변환 가능</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">지도 엔진 상태</div>
+            <div class="kpi-val" id="kpi-engine-status" style="font-size:18px;margin-top:10px;">-</div>
+            <div class="kpi-sub">카카오 키 입력 시 자동 전환</div>
+          </div>
+        </div>
+
+        <!-- 매체별 요약 테이블 -->
+        <div class="card">
+          <h3 class="card-title">등록 매체별 현황</h3>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>아이콘</th>
+                  <th>매체명</th>
+                  <th>파서 유형</th>
+                  <th>단가 기준</th>
+                  <th>DB 단지 수</th>
+                  <th>최근 업로드 파일</th>
+                  <th>최근 갱신일</th>
+                  <th>상태</th>
+                </tr>
+              </thead>
+              <tbody id="dashboard-media-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 업로드 이력 -->
+        <div class="card">
+          <h3 class="card-title">최근 엑셀 업로드 이력</h3>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>일시</th>
+                  <th>매체명</th>
+                  <th>파일명</th>
+                  <th>반영 건수</th>
+                  <th>제외 건수</th>
+                  <th>작업자</th>
+                </tr>
+              </thead>
+              <tbody id="dashboard-logs-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. 매체별 엑셀 DB 갱신 섹션 -->
+      <section id="sec-upload" class="hidden">
+        <div class="page-header">
+          <div>
+            <h1>매체별 엑셀 DB 업로드 / 갱신</h1>
+            <p>각 매체사별로 구조가 다른 최신 엑셀(.xlsx) 파일을 업로드하면 확정된 규칙대로 자동 정제되어 Supabase DB에 반영됩니다.</p>
+          </div>
+        </div>
+        <div class="upload-grid" id="preset-upload-grid"></div>
+      </section>
+
+      <!-- 3. 신규 매체 추가 위저드 (5번·6번+ 추후 등록용) -->
+      <section id="sec-new-media" class="hidden">
+        <div class="page-header">
+          <div>
+            <h1>신규 매체 추가 (5번 · 6번+ 엑셀 동적 등록)</h1>
+            <p>새로운 매체사의 엑셀 파일을 올려 시트·컬럼·아이콘·제외규칙을 지정하면 코드 수정 없이 바로 지도에 추가됩니다.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">1단계 · 신규 매체 기본 정보 & 지도 핀 디자인</h3>
+          <div class="form-grid">
+            <div>
+              <label class="field-label">매체명 *</label>
+              <input type="text" id="nm-name" class="input" placeholder="예: KT 타운보드 아파트 / GS편의점 TV" />
+            </div>
+            <div>
+              <label class="field-label">고유 코드 (영문/숫자) *</label>
+              <input type="text" id="nm-code" class="input" placeholder="예: media_5 (자동 생성 가능)" />
+            </div>
+            <div>
+              <label class="field-label">단가 기준</label>
+              <select id="nm-price-unit" class="select">
+                <option value="월">월</option>
+                <option value="4주">4주</option>
+                <option value="주">주</option>
+                <option value="일">일</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label">핀 배경색</label>
+              <input type="color" id="nm-color" class="input" value="#16A34A" style="height:40px;padding:4px;" />
+            </div>
+            <div>
+              <label class="field-label">핀 표기 문자 (1~3자) *</label>
+              <input type="text" id="nm-text" class="input" maxlength="3" value="N" placeholder="예: K, G, EV" />
+            </div>
+            <div>
+              <label class="field-label">핀 글자색</label>
+              <select id="nm-text-color" class="select">
+                <option value="#FFFFFF">흰색 (#FFFFFF)</option>
+                <option value="#111827">짙은 검정 (#111827)</option>
+              </select>
+            </div>
+          </div>
+          <div style="margin-top:14px;">
+            <div class="pin-preview-box">
+              <span class="text-sm font-bold">지도 핀 미리보기:</span>
+              <div id="nm-pin-preview" class="ooh-pin" style="background:#16A34A;color:#FFFFFF;"><span class="ooh-pin-label">N</span></div>
+              <span id="nm-name-preview" class="font-bold">신규 매체</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">2단계 · 엑셀 파일 업로드 & 시트/헤더 미리보기</h3>
+          <div class="dropzone" id="nm-dropzone">
+            <strong>여기를 클릭하거나 새 엑셀(.xlsx / .xls) 파일을 드래그하세요</strong>
+            <div class="text-sm text-muted" style="margin-top:4px;">시트 목록과 상위 행을 자동으로 분석해 컬럼 매핑을 준비합니다.</div>
+            <input type="file" id="nm-file-input" accept=".xlsx,.xls,.csv" class="hidden" />
+          </div>
+
+          <div id="nm-sheet-controls" class="hidden" style="margin-top:16px;">
+            <div class="form-grid">
+              <div>
+                <label class="field-label">반영할 시트 선택</label>
+                <select id="nm-sheet-select" class="select"></select>
+              </div>
+              <div>
+                <label class="field-label">실제 데이터 시작 행 번호</label>
+                <input type="number" id="nm-start-row" class="input" value="2" min="1" max="100" />
+              </div>
+              <div>
+                <label class="field-label">제외할 비고 키워드 (쉼표 구분)</label>
+                <input type="text" id="nm-exclude-kw" class="input" placeholder="예: 리모델링, 철거, 판매불가" />
+              </div>
+            </div>
+
+            <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:12px;">
+              <label class="checkbox-row"><input type="checkbox" id="nm-exclude-zero-qty" checked /> 수량이 0 또는 빈칸인 행 제외</label>
+              <label class="checkbox-row"><input type="checkbox" id="nm-hide-qty" /> 사용자 화면에서 설치수량 숨기기</label>
+              <label class="checkbox-row"><input type="checkbox" id="nm-strip-prefix" /> 단지명 앞 지역접두사(서울_ 등) 자동 삭제</label>
+            </div>
+
+            <div class="preview-table-wrap" id="nm-preview-table"></div>
+          </div>
+        </div>
+
+        <div class="card hidden" id="nm-mapping-card">
+          <h3 class="card-title">3단계 · 엑셀 컬럼 매핑 (어느 열이 어떤 정보인지 지정)</h3>
+          <div class="form-grid" id="nm-mapping-fields"></div>
+
+          <div style="margin-top:18px;padding-top:16px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div id="nm-parse-summary" class="text-sm text-muted">컬럼을 선택한 뒤 미리보기 또는 바로 등록을 눌러주세요.</div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn btn-outline" id="btn-nm-test-parse">🔍 파싱 테스트</button>
+              <button type="button" class="btn btn-primary btn-lg" id="btn-nm-save-all">💾 신규 매체 등록 + DB 반영</button>
+            </div>
+          </div>
+          <div class="progress-wrap hidden" id="nm-progress-wrap">
+            <div class="progress-track"><div class="progress-bar" id="nm-progress-bar"></div></div>
+            <div class="progress-text"><span id="nm-progress-msg"></span><span id="nm-progress-pct">0%</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3.5. 단지별 설치 사진 관리 (구글 드라이브 전용 · 엑셀 재업로드 시 영구 유지) -->
+      <section id="sec-photos" class="hidden">
+        <div class="page-header">
+          <div>
+            <h1>단지별 설치 사진 관리 (Google Drive 연동)</h1>
+            <p>사진 원본은 구글 드라이브에만 보관하고 링크를 연결합니다. <strong>추후 엑셀 파일을 새로 덮어쓰기/업데이트해도 등록된 사진은 절대 삭제되지 않고 자동 유지</strong>됩니다.</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <a id="btn-open-drive-folder" href="https://drive.google.com/" target="_blank" rel="noopener" class="btn btn-outline">📁 구글 드라이브 열기 ↗</a>
+          </div>
+        </div>
+
+        <div class="card" style="background:#f0fdf4;border-color:#bbf7d0;">
+          <div style="font-size:13px;color:#166534;line-height:1.65;">
+            <strong>✅ 구글 드라이브 사진 공유 & 영구 유지 안내</strong><br>
+            1. 구글 드라이브 폴더에 설치 사진을 올리고, 폴더 또는 파일의 공유 설정을 <strong>「링크가 있는 모든 사용자 → 뷰어」</strong>로 설정하세요.<br>
+            2. 공유 링크(<code>https://drive.google.com/file/d/.../view</code>)를 아래에 붙여넣으면 지도 상세창에 고화질 갤러리로 바로 표시됩니다.<br>
+            3. 사진은 엑셀 테이블과 <strong>분리된 독립 테이블(<code>map_complex_photos</code>)</strong>에 정규화된 단지명 키로 저장되므로, 매달 최신 엑셀을 재업로드해도 사진이 그대로 유지됩니다.
+          </div>
+        </div>
+
+        <!-- 단건 / 다중 링크 등록 -->
+        <div class="card">
+          <h3 class="card-title">1. 단지 설치 사진 등록 (1장 또는 여러 장)</h3>
+          <form id="photo-add-form" style="display:flex;flex-direction:column;gap:12px;">
+            <div class="form-grid">
+              <div>
+                <label class="field-label">단지명 검색 / 직접 입력 *</label>
+                <input type="text" id="ph-complex-name" class="input" list="ph-complex-datalist" required placeholder="예: 래미안원베일리, 디에이치퍼스티어아이파크" autocomplete="off" />
+                <datalist id="ph-complex-datalist"></datalist>
+                <div class="text-sm text-muted" style="margin-top:3px;">※ 띄어쓰기·접두사(`서울_`)·`_L`이 달라도 같은 단지로 자동 매칭됩니다.</div>
+              </div>
+              <div>
+                <label class="field-label">적용 매체 범위</label>
+                <select id="ph-media-scope" class="select"></select>
+              </div>
+              <div>
+                <label class="field-label">사진 설명 (선택)</label>
+                <input type="text" id="ph-caption" class="input" placeholder="예: 101동 엘리베이터 내부 설치" />
+              </div>
+            </div>
+
+            <div>
+              <label class="field-label">구글 드라이브 공유 링크 또는 파일 ID (여러 장이면 줄바꿈으로 입력) *</label>
+              <textarea id="ph-drive-urls" class="textarea" rows="3" required placeholder="https://drive.google.com/file/d/1AbCdEf.../view?usp=sharing&#10;https://drive.google.com/file/d/1XyZ123.../view?usp=sharing"></textarea>
+            </div>
+
+            <div id="ph-live-preview" class="hidden" style="display:flex;gap:10px;flex-wrap:wrap;padding:10px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;"></div>
+
+            <div style="display:flex;gap:8px;justify-content:flex-end;">
+              <button type="button" class="btn btn-outline" id="btn-ph-preview">👁️ 미리보기</button>
+              <button type="submit" class="btn btn-primary" id="btn-ph-save">💾 설치 사진 저장</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- 대량 일괄 등록 (복붙 또는 엑셀) -->
+        <div class="card">
+          <h3 class="card-title">2. 다건 일괄 등록 (구글 시트 복사·붙여넣기 / 엑셀 업로드)</h3>
+          <p class="text-sm text-muted" style="margin-top:0;">
+            한 줄에 <code>단지명, 구글드라이브링크, 설명(선택), 매체코드(선택)</code> 형식으로 붙여넣거나 엑셀(<code>.xlsx</code>)을 올리면 한 번에 대량 등록됩니다.<br>
+            매체코드 예시: 비워두면 <strong>단지 공통</strong> / 특정 매체만 지정 시 <code>mediameet</code>, <code>focusmedia</code>, <code>townboard_s</code>, <code>townboard_l</code>, <code>hyundai_ht</code>
+          </p>
+          <textarea id="ph-bulk-text" class="textarea" rows="4" placeholder="래미안원베일리, https://drive.google.com/file/d/1AbCdEf.../view, 101동 내부, hyundai_ht&#10;잠실엘스, https://drive.google.com/file/d/1XyZ123.../view, 로비 정면"></textarea>
+          <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:10px;flex-wrap:wrap;">
+            <div>
+              <input type="file" id="ph-bulk-excel" accept=".xlsx,.xls,.csv" class="hidden" />
+              <button type="button" class="btn btn-outline btn-sm" id="btn-ph-bulk-excel">📄 엑셀/CSV 매핑 파일 불러오기</button>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-ph-bulk-save">📥 일괄 등록 실행</button>
+          </div>
+        </div>
+
+        <!-- 등록된 설치 사진 목록 -->
+        <div class="card">
+          <h3 class="card-title">
+            <span>등록된 설치 사진 목록 (<span id="ph-total-count">0</span>장)</span>
+            <div style="display:flex;gap:6px;">
+              <input type="text" id="ph-search-kw" class="input input-sm" style="width:220px;" placeholder="단지명·설명 검색..." />
+              <button type="button" class="btn btn-outline btn-sm" id="btn-ph-refresh">검색</button>
+            </div>
+          </h3>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>미리보기</th>
+                  <th>단지명 (매칭키)</th>
+                  <th>적용 범위</th>
+                  <th>설명</th>
+                  <th>구글 드라이브</th>
+                  <th>등록일</th>
+                  <th>관리</th>
+                </tr>
+              </thead>
+              <tbody id="ph-list-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. 매체 · 단지 데이터 관리 섹션 -->
+      <section id="sec-items" class="hidden">
+        <div class="page-header">
+          <div>
+            <h1>매체 · 단지 데이터 관리</h1>
+            <p>등록된 매체 설정(핀 색상/문자/활성 여부)을 수정하거나 개별 단지를 검색·삭제할 수 있습니다.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">매체 종류 관리</h3>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>아이콘</th>
+                  <th>매체명</th>
+                  <th>코드</th>
+                  <th>색상</th>
+                  <th>문자</th>
+                  <th>활성화</th>
+                  <th>관리</th>
+                </tr>
+              </thead>
+              <tbody id="manage-media-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">개별 단지 데이터 조회 / 삭제</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+            <select id="items-filter-media" class="select select-sm" style="width:200px;"></select>
+            <input type="text" id="items-filter-kw" class="input input-sm" style="width:260px;" placeholder="단지명, 주소, 구 검색..." />
+            <button type="button" class="btn btn-primary btn-sm" id="btn-items-search">조회</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>매체</th>
+                  <th>단지명</th>
+                  <th>주소</th>
+                  <th>세대/수량</th>
+                  <th>금액</th>
+                  <th>좌표상태</th>
+                  <th>관리</th>
+                </tr>
+              </thead>
+              <tbody id="manage-items-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. 카카오맵 API & 일괄 정밀 좌표 변환 설정 -->
+      <section id="sec-settings" class="hidden">
+        <div class="page-header">
+          <div>
+            <h1>카카오맵 API & 정밀 좌표 변환 설정</h1>
+            <p>카카오 Developers JavaScript 키를 입력하면 메인 지도가 즉시 카카오맵 + 카카오 로드뷰로 전환됩니다.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">사이트 기본 설정 & 카카오맵 API 키</h3>
+          <form id="settings-form" style="display:flex;flex-direction:column;gap:14px;">
+            <div class="form-grid">
+              <div>
+                <label class="field-label">사이트명</label>
+                <input type="text" id="set-site-name" class="input" />
+              </div>
+              <div>
+                <label class="field-label">서브 타이틀</label>
+                <input type="text" id="set-subtitle" class="input" />
+              </div>
+              <div>
+                <label class="field-label">하단 회사명</label>
+                <input type="text" id="set-company-name" class="input" placeholder="예: 루미노미디어" />
+              </div>
+              <div>
+                <label class="field-label">광고문의 전화번호</label>
+                <input type="text" id="set-contact-phone" class="input" placeholder="예: 1566-5872" />
+              </div>
+              <div>
+                <label class="field-label">카카오 JavaScript API 키</label>
+                <input type="text" id="set-kakao-key" class="input" placeholder="예: 1a2b3c4d5e6f... (미입력 시 기본 지도 모드)" />
+              </div>
+              <div>
+                <label class="field-label">구글 드라이브 설치사진 폴더 URL (선택)</label>
+                <input type="url" id="set-drive-folder" class="input" placeholder="https://drive.google.com/drive/folders/..." />
+              </div>
+              <div>
+                <label class="field-label">기본 중심 위도 / 경도</label>
+                <div style="display:flex;gap:6px;">
+                  <input type="number" step="0.0001" id="set-lat" class="input" value="37.5012" />
+                  <input type="number" step="0.0001" id="set-lng" class="input" value="127.0396" />
+                </div>
+              </div>
+            </div>
+            <div style="background:#f8fafc;border:1px solid var(--border);border-radius:8px;padding:12px 14px;font-size:12.5px;color:var(--text-secondary);line-height:1.65;">
+              <strong>📌 카카오 JavaScript 키 발급 방법 (무료):</strong><br>
+              1. <a href="https://developers.kakao.com/" target="_blank" rel="noopener" style="color:var(--primary);text-decoration:underline;">Kakao Developers</a> 로그인 → 내 애플리케이션 → 애플리케이션 추가<br>
+              2. 앱 설정 → 플랫폼 → Web 플랫폼 등록 → <code>https://cheol7272.github.io</code> (로컬 테스트 병행 시 <code>http://localhost:8080</code> 함께 등록)<br>
+              3. 제품 설정 → 카카오맵 → <strong>활성화 설정 ON</strong> → 앱 키 메뉴의 <strong>JavaScript 키</strong>를 위 입력칸에 붙여넣고 저장하세요.
+            </div>
+            <div>
+              <button type="submit" class="btn btn-primary">💾 설정 저장</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">📍 카카오 일괄 정밀 좌표 변환 (주소 → 정확한 건물 위도·경도)</h3>
+          <p class="text-sm text-muted" style="margin-top:0;">
+            엑셀에 위도·경도가 없는 단지(추정 좌표)를 카카오 Geocoder + 장소검색으로 정밀 변환하여 DB와 캐시에 영구 저장합니다.<br>
+            한 번 변환된 주소는 <code>map_geocode_cache</code>에 저장되어 다음 엑셀 재업로드 시에도 즉시 적용됩니다.
+          </p>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;">
+            <select id="geo-media-select" class="select select-sm" style="width:220px;"></select>
+            <button type="button" class="btn btn-primary" id="btn-start-geocode">▶ 정밀 좌표 변환 시작</button>
+            <button type="button" class="btn btn-outline hidden" id="btn-stop-geocode">⏸ 중지</button>
+          </div>
+          <div class="progress-wrap hidden" id="geo-progress-wrap">
+            <div class="progress-track"><div class="progress-bar" id="geo-progress-bar"></div></div>
+            <div class="progress-text"><span id="geo-progress-msg"></span><span id="geo-progress-pct">0%</span></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script type="module" src="./js/admin.js"></script>
+</body>
+</html>
