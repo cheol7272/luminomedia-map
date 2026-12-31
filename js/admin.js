@@ -1,5 +1,5 @@
 import { formatNumber, escapeHtml, showToast } from './config.js';
-import { sb, getCurrentUser, checkIsAdmin, fetchSiteConfig, fetchMediaTypes } from './supabase-client.js';
+import { sb, getCurrentUser, checkIsAdmin, fetchSiteConfig, fetchMediaTypes } from './supabase-client.js?v=20261231a';
 import {
   parseMediaMeet,
   parseFocusMedia,
@@ -16,7 +16,7 @@ import {
   fetchComplexNotesIndex,
   getInstallLocationForItem,
   saveComplexInstallLocation,
-} from './drive-photos.js';
+} from './drive-photos.js?v=20261231a';
 
 const BUNDLED_SYNC_LIST = [
   { code: 'mediameet', name: '미디어믿', file: './data/mediameet.json', origFile: 'MEDIA_MEET_설치리스트_261207.xlsx', excluded: 3 },
@@ -40,12 +40,28 @@ const adminState = {
 // ============================================================================
 async function init() {
   bindLoginEvents();
+  window.addEventListener('storage', async (ev) => {
+    if (ev.key && ev.key.includes('auth-token')) {
+      const u = await getCurrentUser();
+      if (u && (await checkIsAdmin())) {
+        if (!adminState.user) enterAdminConsole(u);
+      } else if (adminState.user) {
+        adminState.user = null;
+        window.location.reload();
+      }
+    }
+  });
   const user = await getCurrentUser();
   if (user) {
     const ok = await checkIsAdmin();
     if (ok) {
       enterAdminConsole(user);
       return;
+    }
+    const errEl = document.getElementById('admin-login-error');
+    if (errEl) {
+      errEl.textContent = `현재 로그인된 CRM 계정(${user.email})은 관리자 권한이 없습니다. 관리자 계정으로 로그인해 주세요.`;
+      errEl.style.display = 'block';
     }
   }
   document.getElementById('admin-login-screen').classList.remove('hidden');
