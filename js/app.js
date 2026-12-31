@@ -12,7 +12,7 @@ import {
   getInstallLocationForItem,
   saveComplexInstallLocation,
   uploadComplexPhotoFiles,
-} from './drive-photos.js?v=20261231b';
+} from './drive-photos.js?v=20261231c';
 import { openCrmQuoteModal } from './crm-quote.js?v=20261231a';
 
 const STORAGE_CART_KEY = 'admap_guest_cart_v1';
@@ -1067,12 +1067,17 @@ function openDetailModal(item) {
 }
 
 function buildDetailPhotoSection(item, photos) {
-  const adminAddBtn = state.isAdmin
-    ? `<button type="button" class="btn btn-outline btn-xs" id="btn-toggle-quick-photo">+ 사진 추가</button>`
+  // 로그인한 모든 승인 계정이 현장 사진 등록 가능 (로컬 업로드 시 관리자 구글 드라이브로 중앙 저장 → 전 계정 공유)
+  const canAddPhoto = Boolean(state.user && (state.profile?.status === 'approved' || state.isAdmin));
+  const addBtn = canAddPhoto
+    ? `<button type="button" class="btn btn-outline btn-xs" id="btn-toggle-quick-photo">+ 현장 사진 추가</button>`
     : '';
-  const quickFormHtml = state.isAdmin ? `
+  const crmConnectLink = state.isAdmin
+    ? `<a href="https://cheol7272.github.io/adflow-crm/#settings" target="_blank" rel="noopener" style="font-size:11px;color:#2563eb;text-decoration:underline;">관리자 드라이브 연결 ↗</a>`
+    : `<span style="font-size:11px;color:#1e40af;">관리자 드라이브 자동 저장</span>`;
+  const quickFormHtml = canAddPhoto ? `
     <div class="quick-photo-form hidden" id="quick-photo-form">
-      <div style="font-size:12.5px;font-weight:700;color:#1e3a8a;">📸 설치 사진 등록 (원본은 구글 드라이브에만 저장 · 엑셀 갱신 시 유지)</div>
+      <div style="font-size:12.5px;font-weight:700;color:#1e3a8a;">📸 현장 사진 등록 (전 계정 공유 · 엑셀 갱신 시 유지)</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
         <input type="text" id="qp-caption" class="input input-sm" style="flex:1;min-width:140px;" placeholder="사진 설명 (예: 101동 엘리베이터 내부)" />
         <select id="qp-scope" class="select select-sm" style="width:165px;">
@@ -1080,11 +1085,11 @@ function buildDetailPhotoSection(item, photos) {
           <option value="common">이 단지 모든 매체 공통</option>
         </select>
       </div>
-      <!-- 방식 1: 웹에서 직접 파일 업로드 (Google Drive 저장) -->
+      <!-- 방식 1: 로컬 파일 직접 업로드 (개인 계정에서도 관리자 구글 드라이브로 저장) -->
       <div style="padding:9px 10px;background:#eff6ff;border:1px dashed #60a5fa;border-radius:8px;display:flex;flex-direction:column;gap:6px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-          <span style="font-size:12px;font-weight:700;color:#1e40af;">📤 웹에서 직접 사진 올리기 (구글 드라이브 저장)</span>
-          <a href="https://cheol7272.github.io/adflow-crm/#settings" target="_blank" rel="noopener" style="font-size:11px;color:#2563eb;text-decoration:underline;">드라이브 연결 ↗</a>
+          <span style="font-size:12px;font-weight:700;color:#1e40af;">📤 내 PC/폰에서 직접 업로드 (관리자 구글 드라이브 저장)</span>
+          ${crmConnectLink}
         </div>
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
           <input type="file" id="qp-files" accept="image/*" multiple style="flex:1;min-width:180px;font-size:12px;" />
@@ -1092,10 +1097,13 @@ function buildDetailPhotoSection(item, photos) {
         </div>
         <div id="qp-upload-status" class="text-sm" style="display:none;color:#1e3a8a;font-size:11.5px;"></div>
       </div>
-      <!-- 방식 2: 기존 구글 드라이브 공유 링크 등록 -->
-      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-        <input type="text" id="qp-url" class="input input-sm" style="flex:1;" placeholder="또는 구글 드라이브 공유 링크 / 파일 ID 붙여넣기" />
-        <button type="button" class="btn btn-outline btn-sm" id="btn-qp-save">링크 저장</button>
+      <!-- 방식 2: 구글 드라이브 공유 링크 등록 (전 계정 공유) -->
+      <div style="display:flex;flex-direction:column;gap:4px;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <input type="text" id="qp-url" class="input input-sm" style="flex:1;" placeholder="또는 구글 드라이브 공유 링크 / 파일 ID 붙여넣기" />
+          <button type="button" class="btn btn-outline btn-sm" id="btn-qp-save">링크 저장</button>
+        </div>
+        <div class="text-sm text-muted" style="font-size:11px;">※ 드라이브 링크는 「링크가 있는 모든 사용자 - 뷰어」로 공유해야 로그인한 모든 계정에 보입니다.</div>
       </div>
     </div>
   ` : '';
@@ -1103,8 +1111,8 @@ function buildDetailPhotoSection(item, photos) {
   if (!photos.length) {
     return `
       <div class="photo-empty-bar">
-        <span>📷 등록된 설치 사진이 없습니다.</span>
-        ${adminAddBtn}
+        <span>📷 등록된 현장 사진이 없습니다.</span>
+        ${addBtn}
       </div>
       ${quickFormHtml}
     `;
@@ -1112,6 +1120,7 @@ function buildDetailPhotoSection(item, photos) {
 
   const first = photos[0];
   const urls = getDriveImageUrls(first.drive_file_id);
+  const firstUploader = first.uploaded_by_email ? ` · 등록: ${escapeHtml(first.uploaded_by_email)}` : '';
   const navHtml = photos.length > 1
     ? `<button type="button" class="photo-nav-btn prev" id="btn-photo-prev">‹</button>
        <button type="button" class="photo-nav-btn next" id="btn-photo-next">›</button>`
@@ -1129,8 +1138,8 @@ function buildDetailPhotoSection(item, photos) {
 
   return `
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-      <span class="text-sm font-bold" style="color:var(--text-secondary);">📷 설치 사진 (${photos.length}장 · Google Drive)</span>
-      ${adminAddBtn}
+      <span class="text-sm font-bold" style="color:var(--text-secondary);">📷 현장 사진 (${photos.length}장 · 전체 계정 공유)</span>
+      ${addBtn}
     </div>
     ${quickFormHtml}
     <div class="photo-gallery" id="detail-photo-gallery">
@@ -1139,7 +1148,7 @@ function buildDetailPhotoSection(item, photos) {
         ${navHtml}
       </div>
       <div class="photo-caption-bar">
-        <span id="detail-photo-caption">${escapeHtml(first.caption || `${item.name} 설치 사진`)} ${photos.length > 1 ? `(1 / ${photos.length})` : ''}</span>
+        <span id="detail-photo-caption">${escapeHtml(first.caption || `${item.name} 현장 사진`)}${photos.length > 1 ? ` (1 / ${photos.length})` : ''}${firstUploader}</span>
         <a id="detail-photo-orig-link" href="${urls.viewUrl}" target="_blank" rel="noopener">구글 드라이브 원본 ↗</a>
       </div>
       ${thumbsHtml}
@@ -1185,7 +1194,8 @@ function bindDetailPhotoEvents(item, photos) {
       attachImgFallback(img, u.viewUrl, u.fallback);
     }
     const cap = document.getElementById('detail-photo-caption');
-    if (cap) cap.textContent = `${p.caption || `${item.name} 설치 사진`}${photos.length > 1 ? ` (${curIdx + 1} / ${photos.length})` : ''}`;
+    const uploaderTxt = p.uploaded_by_email ? ` · 등록: ${p.uploaded_by_email}` : '';
+    if (cap) cap.textContent = `${p.caption || `${item.name} 현장 사진`}${photos.length > 1 ? ` (${curIdx + 1} / ${photos.length})` : ''}${uploaderTxt}`;
     const orig = document.getElementById('detail-photo-orig-link');
     if (orig) orig.href = u.viewUrl;
     document.querySelectorAll('#detail-photo-thumbs .photo-thumb').forEach((t, i) => t.classList.toggle('active', i === curIdx));
@@ -1227,25 +1237,30 @@ function bindDetailPhotoEvents(item, photos) {
         externalKey: item.external_key || null,
         caption,
         user: state.user,
+        isAdmin: state.isAdmin,
         onProgress: (done, total, fname) => {
           statusEl.textContent = done < total
-            ? `구글 드라이브 업로드 중 (${done + 1}/${total}): ${fname}`
-            : `완료! ${total}장 등록됨`;
+            ? `관리자 구글 드라이브 업로드 중 (${done + 1}/${total}): ${fname}`
+            : `완료! ${total}장 등록됨 (모든 계정 공유)`;
         },
       });
       const photoRes = await fetchPhotoIndex();
       state.photoIndex = photoRes.index;
       renderSearchResultList(state.filteredItems);
-      showToast(`사진 ${inserted.length}장이 구글 드라이브에 저장되었습니다!`, 'success', 4500);
+      showToast(`현장 사진 ${inserted.length}장이 관리자 구글 드라이브에 저장되어 모든 계정에 공유되었습니다!`, 'success', 4500);
       openDetailModal(item);
     } catch (err) {
-      if (err.message === 'GDRIVE_NOT_CONNECTED') {
-        statusEl.textContent = '구글 드라이브 권한 미연결 — CRM 설정에서 1회 연결해 주세요.';
-        const openCrm = confirm(
-          '웹에서 직접 사진을 구글 드라이브에 저장하려면 Google Drive 연결이 필요합니다.\n\n' +
-          '[확인]을 누르면 루미노미디어 CRM 설정 화면이 열립니다. 구글 계정을 연결한 뒤 다시 시도해 주세요.'
-        );
-        if (openCrm) window.open('https://cheol7272.github.io/adflow-crm/#settings', '_blank', 'noopener');
+      if (err.message === 'ADMIN_DRIVE_NOT_CONNECTED' || err.message === 'GDRIVE_NOT_CONNECTED') {
+        statusEl.textContent = state.isAdmin
+          ? '관리자 구글 드라이브 권한 미연결 — CRM 설정에서 1회 연결해 주세요.'
+          : '관리자 구글 드라이브 연동이 아직 완료되지 않았습니다. 관리자에게 CRM Google 연동을 요청해 주세요.';
+        if (state.isAdmin) {
+          const openCrm = confirm(
+            '모든 계정의 현장 사진을 관리자 구글 드라이브에 자동 저장하려면 관리자가 1회 Google 계정을 연결해야 합니다.\n\n' +
+            '[확인]을 누르면 루미노미디어 CRM 설정 화면이 열립니다.'
+          );
+          if (openCrm) window.open('https://cheol7272.github.io/adflow-crm/#settings', '_blank', 'noopener');
+        }
       } else {
         statusEl.textContent = `오류: ${err.message}`;
         showToast(`업로드 오류: ${err.message}`, 'error', 5000);
