@@ -148,3 +148,78 @@ export async function saveComplexInstallLocation({ mediaCode, complexName, insta
   if (error) throw error;
   return data;
 }
+
+/**
+ * 웹에서 선택한 이미지 파일을 구글 드라이브에만 직접 업로드하고(Supabase Storage 미사용),
+ * 공개 뷰어 권한 설정 후 map_complex_photos 테이블에는 가벼운 메타데이터/링크만 저장.
+ */
+export async function uploadComplexPhotoFiles({
+  files,
+  complexName,
+  mediaCode = null,
+  externalKey = null,
+  caption = null,
+  user = null,
+  onProgress = null,
+}) {
+  const fileList = Array.from(files || []).filter(f => f && f.type && f.type.startsWith('image/'));
+  if (!fileList.length) throw new Error('업로드할 이미지 파일(JPG/PNG/WEBP 등)을 선택해 주세요.');
+
+  const MAX_BYTES = 15 * 1024 * 1024;
+  for (const f of fileList) {
+    if (f.size > MAX_BYTES) {
+      throw new Error(`파일 "${f.name}"이 15MB를 초과합니다. 더 작은 사진으로 선택해 주세요.`);
+    }
+  }
+
+  const complexKey = normalizeComplexKey(complexName);
+  if (!complexKey) throw new Error('단지명을 먼저 입력해 주세요.');
+
+  const gd = window.LuminosGDrive;
+  if (!gd) throw new Error('구글 드라이브 업로드 모듈이 로드되지 않았습니다.');
+
+  const tok = await gd.ensureToken(sb);
+  if (!tok) {
+    throw new Error('GDRIVE_NOT_CONNECTED');
+  }
+
+  const inserted = [];
+  let nonPublicCount = 0;
+
+  for (let i = 0; i < fileList.length; i++) {
+    const file = fileList[i];
+    if (onProgress) onProgress(i, fileList.length, file.name);
+
+    const extMatch = String(file.name || '').match(/\.([a-zA-Z0-9]{2,5})$/);
+    const ext = extMatch ? extMatch[1].toLowerCase() : (file.type === 'image/png' ? 'png' : 'jpg');
+    const safePrefix = complexKey.slice(0, 24) || 'complex';
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
+    const uploadName = `${safePrefix}_${mediaCode || 'common'}_${stamp}_${i + 1}.${ext}`;
+
+    const uploaded = await gd.uploadBlob(file, uploadName, 'AdMap_ComplexPhotos', {
+      token: tok,
+      makePublic: true,
+    });
+    if (!uploaded.isPublic) nonPublicCount += 1;
+
+    const row = {
+      complex_key: complexKey,
+      complex_name: complexName,
+      media_code: mediaCode || null,
+      external_key: externalKey || null,
+      drive_file_id: uploaded.fileId,
+      drive_url: uploaded.url,
+      caption: caption || null,
+      sort_order: i,
+      uploaded_by: user?.id || null,
+      uploaded_by_email: user?.email || null,
+    };
+
+    const { data, error } = await sb.from('map_complex_photos').insert(row).select().single();
+    if (error) throw error;
+    inserted.push(data);
+  }
+
+  if (onProgress) onProgress(fileList.length, fileList.length, '완료');
+  return { inserted, nonPublicCount };
+}
