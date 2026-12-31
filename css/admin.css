@@ -291,6 +291,51 @@ table.data-table tr:hover td { background: #f8fafc; }
   border-radius: 10px;
 }
 
+.photo-dropzone {
+  border: 2px dashed var(--border-strong);
+  border-radius: 12px;
+  padding: 26px 18px;
+  text-align: center;
+  background: #f8fafc;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.photo-dropzone:hover, .photo-dropzone.dragover {
+  border-color: var(--primary);
+  background: #eff6ff;
+}
+.photo-file-chip {
+  position: relative;
+  width: 112px;
+  text-align: center;
+}
+.photo-file-chip img {
+  width: 112px;
+  height: 82px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #e2e8f0;
+  display: block;
+}
+.photo-file-chip .chip-del {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: none;
+  background: #ef4444;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 @media (max-width: 860px) {
   .admin-layout { flex-direction: column; }
   .admin-nav { width: 100%; height: auto; position: static; }
