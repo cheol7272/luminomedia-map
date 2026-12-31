@@ -16,8 +16,9 @@ import {
   fetchComplexNotesIndex,
   getInstallLocationForItem,
   saveComplexInstallLocation,
+  checkAdminDriveUploadStatus,
   uploadComplexPhotoFiles,
-} from './drive-photos.js?v=20261231b';
+} from './drive-photos.js?v=20261231c';
 
 const BUNDLED_SYNC_LIST = [
   { code: 'mediameet', name: '미디어믿', file: './data/mediameet.json', origFile: 'MEDIA_MEET_설치리스트_261207.xlsx', excluded: 3 },
@@ -1321,21 +1322,21 @@ async function updatePhotoGDriveStatus() {
   const badge = document.getElementById('ph-gdrive-badge');
   if (!badge) return false;
   badge.className = 'badge badge-neutral';
-  badge.textContent = '구글 드라이브 연결 확인 중...';
-  const gd = window.LuminosGDrive;
-  if (!gd) {
-    badge.className = 'badge badge-scheduled';
-    badge.textContent = '드라이브 모듈 로드 안 됨';
-    return false;
-  }
-  const tok = await gd.ensureToken(sb);
-  if (tok) {
+  badge.textContent = '관리자 구글 드라이브 연결 확인 중...';
+  const status = await checkAdminDriveUploadStatus();
+  if (status.adminDriveReady) {
     badge.className = 'badge badge-success';
-    badge.textContent = '● 구글 드라이브 연결됨 (직접 업로드 가능)';
+    badge.textContent = '● 관리자 구글 드라이브 연결됨 (전 계정 자동 저장 가능)';
+    return true;
+  }
+  const gd = window.LuminosGDrive;
+  if (gd && (await gd.ensureToken(sb))) {
+    badge.className = 'badge badge-success';
+    badge.textContent = '● 브라우저 드라이브 연결됨 (관리자 업로드 가능)';
     return true;
   }
   badge.className = 'badge badge-scheduled';
-  badge.textContent = '○ 구글 드라이브 미연결 (CRM에서 1회 연결 필요)';
+  badge.textContent = '○ 관리자 구글 드라이브 미연결 (CRM에서 1회 연결 필요)';
   return false;
 }
 
@@ -1466,11 +1467,12 @@ function bindPhotoManagerEvents() {
         mediaCode,
         caption,
         user: adminState.user,
+        isAdmin: true,
         onProgress: (done, total, fname) => {
           const pct = Math.min(100, Math.round((done / Math.max(1, total)) * 100));
           pb.style.width = `${Math.max(5, pct)}%`;
           pp.textContent = `${pct}%`;
-          pm.textContent = done < total ? `구글 드라이브 업로드 중 (${done + 1}/${total}): ${fname}` : `완료! 총 ${total}장 저장됨`;
+          pm.textContent = done < total ? `관리자 구글 드라이브 업로드 중 (${done + 1}/${total}): ${fname}` : `완료! 총 ${total}장 저장됨 (모든 계정 공유)`;
         },
       });
       await updatePhotoGDriveStatus();
@@ -1481,11 +1483,11 @@ function bindPhotoManagerEvents() {
       document.getElementById('ph-caption').value = '';
       await loadPhotoList();
     } catch (err) {
-      if (err.message === 'GDRIVE_NOT_CONNECTED') {
-        pm.textContent = '구글 드라이브 권한 연결이 필요합니다.';
+      if (err.message === 'ADMIN_DRIVE_NOT_CONNECTED' || err.message === 'GDRIVE_NOT_CONNECTED') {
+        pm.textContent = '관리자 구글 드라이브 권한 연결이 필요합니다.';
         const openCrm = confirm(
-          '웹에서 직접 사진을 올려 구글 드라이브에 저장하려면 Google Drive 권한이 필요합니다.\n\n' +
-          '• [확인]을 누르면 루미노미디어 CRM 설정 화면으로 이동합니다. 그곳에서 Google 계정을 1회 연결한 뒤 다시 시도해 주세요.\n' +
+          '웹에서 직접 사진을 올려 관리자 구글 드라이브에 저장하려면 관리자가 Google Drive 권한을 1회 연결해야 합니다.\n\n' +
+          '• [확인]을 누르면 루미노미디어 CRM 설정 화면으로 이동합니다. 연결 후에는 모든 개인 계정에서도 사진이 관리자 드라이브로 자동 저장됩니다.\n' +
           '• 또는 [🔗 구글 드라이브 링크로 등록] 탭으로 바로 등록할 수도 있습니다.'
         );
         if (openCrm) window.open('https://cheol7272.github.io/adflow-crm/#settings', '_blank', 'noopener');
@@ -1719,7 +1721,7 @@ async function loadPhotoList() {
           <div class="text-sm text-muted">매칭키: ${escapeHtml(p.complex_key)}</div>
         </td>
         <td>${scopeBadge}</td>
-        <td class="text-sm">${escapeHtml(p.caption || '-')}</td>
+        <td class="text-sm">${escapeHtml(p.caption || '-')}${p.uploaded_by_email ? `<div class="text-muted" style="font-size:11px;">등록: ${escapeHtml(p.uploaded_by_email)}</div>` : ''}</td>
         <td class="text-sm"><a href="${u.viewUrl}" target="_blank" rel="noopener" style="color:var(--primary);text-decoration:underline;">원본 열기 ↗</a></td>
         <td class="text-sm text-muted">${new Date(p.created_at).toLocaleDateString('ko-KR')}</td>
         <td><button type="button" class="btn btn-danger-soft btn-xs" data-del-photo="${p.id}">삭제</button></td>
