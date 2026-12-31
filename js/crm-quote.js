@@ -1,5 +1,5 @@
 import { escapeHtml, formatNumber, showToast } from './config.js';
-import { sb } from './supabase-client.js';
+import { sb } from './supabase-client.js?v=20261231a';
 import { getInstallLocationForItem } from './drive-photos.js';
 
 const CRM_APP_URL = 'https://cheol7272.github.io/adflow-crm/';
