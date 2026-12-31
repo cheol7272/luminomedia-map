@@ -9,11 +9,69 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
   <link rel="stylesheet" href="./css/common.css" />
-  <link rel="stylesheet" href="./css/map.css?v=20261230i" />
+  <link rel="stylesheet" href="./css/map.css?v=20261231a" />
 </head>
-<body>
-  <!-- 초기 검색 안내 오버레이 (with-mc.com 스타일) -->
-  <div class="welcome-overlay" id="welcome-overlay">
+<body class="auth-locked">
+  <!-- 루미노미디어 CRM 통합 로그인 필수 게이트 (미로그인/미승인 시 전체 앱 잠금) -->
+  <div class="auth-gate-overlay" id="auth-gate-overlay">
+    <div class="auth-gate-card" id="auth-gate-card">
+      <div class="auth-gate-brand">
+        <img src="./luminos-logo.png" alt="LUMINOS Media" class="auth-gate-logo" />
+        <span class="badge badge-info">애드맵 · CRM 통합 로그인</span>
+      </div>
+      <h1 class="auth-gate-title">루미노미디어 통합 로그인</h1>
+      <p class="auth-gate-sub">루미노미디어 CRM 계정으로 로그인해야 애드맵 매체 지도 및 견적 기능을 사용할 수 있습니다.</p>
+
+      <div id="auth-gate-login-view">
+        <div class="auth-gate-tabs">
+          <button type="button" class="btn btn-primary btn-sm" id="gate-mode-login">로그인</button>
+          <button type="button" class="btn btn-outline btn-sm" id="gate-mode-signup">회원가입 신청</button>
+        </div>
+
+        <form id="auth-gate-form" class="auth-gate-form">
+          <div id="gate-display-name-wrap" class="hidden">
+            <label class="filter-group-label">이름 / 소속</label>
+            <input type="text" id="gate-display-name" class="input" placeholder="예: 홍길동 (영업팀)" />
+          </div>
+          <div>
+            <label class="filter-group-label">이메일</label>
+            <input type="email" id="gate-email" class="input" required autocomplete="email" placeholder="name@example.com" />
+          </div>
+          <div>
+            <label class="filter-group-label">비밀번호 (6자 이상)</label>
+            <input type="password" id="gate-password" class="input" required minlength="6" autocomplete="current-password" placeholder="••••••••" />
+          </div>
+          <div id="gate-signup-note" class="hidden text-sm text-muted" style="text-align:center;">
+            가입 신청 후 루미노미디어 CRM <strong>관리자 승인</strong>을 받아야 이용할 수 있습니다.
+          </div>
+          <div id="gate-msg" class="text-sm" style="display:none;line-height:1.5;"></div>
+          <button type="submit" class="btn btn-primary btn-lg" id="btn-gate-submit" style="width:100%;">로그인</button>
+        </form>
+
+        <div class="auth-gate-crm-link">
+          <span>이미 루미노미디어 CRM을 이용 중이신가요?</span>
+          <a href="https://cheol7272.github.io/adflow-crm/" target="_blank" rel="noopener">CRM에서 로그인하기 ↗</a>
+        </div>
+      </div>
+
+      <div id="auth-gate-pending-view" class="hidden" style="text-align:center;display:none;flex-direction:column;gap:12px;">
+        <div><span class="badge badge-scheduled" id="gate-pending-badge" style="font-size:12.5px;padding:4px 12px;">승인 대기</span></div>
+        <h2 id="gate-pending-title" style="margin:0;font-size:18px;font-weight:800;">관리자 승인 대기 중입니다</h2>
+        <div id="gate-pending-desc" class="text-sm" style="color:var(--text-secondary);line-height:1.65;"></div>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
+          <button type="button" class="btn btn-primary" id="btn-gate-refresh-approval">🔄 승인 상태 다시 확인</button>
+          <button type="button" class="btn btn-outline" id="btn-gate-pending-logout">로그아웃</button>
+        </div>
+      </div>
+
+      <div class="auth-gate-footer">
+        <strong>루미노미디어</strong> · 광고문의 <a href="tel:1566-5872">1566-5872</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- 초기 검색 안내 오버레이 (with-mc.com 스타일 · 로그인 후 표시) -->
+  <div class="welcome-overlay hidden" id="welcome-overlay">
     <div class="welcome-card">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
         <span class="badge badge-info">전국 엘리베이터·아파트 옥외광고 매체 지도</span>
@@ -303,6 +361,6 @@
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
   <script src="./js/gmail.js"></script>
   <script src="./js/gdrive.js"></script>
-  <script type="module" src="./js/app.js?v=20261230i"></script>
+  <script type="module" src="./js/app.js?v=20261231a"></script>
 </body>
 </html>
