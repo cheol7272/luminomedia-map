@@ -1,3 +1,93 @@
+/* 루미노미디어 CRM 통합 로그인 필수 게이트 */
+body.auth-locked .app-shell,
+body.auth-locked .site-footer {
+  visibility: hidden;
+  pointer-events: none;
+}
+.auth-gate-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2500;
+  background: radial-gradient(circle at top right, #1e3a8a 0%, #0f172a 58%, #020617 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.auth-gate-overlay.hidden {
+  display: none !important;
+}
+.auth-gate-card {
+  width: 100%;
+  max-width: 430px;
+  background: #ffffff;
+  border-radius: 18px;
+  padding: 28px 26px 22px;
+  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.auth-gate-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.auth-gate-logo {
+  height: 32px;
+  object-fit: contain;
+}
+.auth-gate-title {
+  margin: 0 0 6px;
+  font-size: 21px;
+  font-weight: 900;
+  color: #0f172a;
+}
+.auth-gate-sub {
+  margin: 0 0 18px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+.auth-gate-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.auth-gate-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.auth-gate-crm-link {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+  flex-wrap: wrap;
+}
+.auth-gate-crm-link a {
+  color: var(--primary);
+  font-weight: 700;
+  text-decoration: underline;
+}
+.auth-gate-footer {
+  margin-top: 14px;
+  text-align: center;
+  font-size: 12px;
+  color: #64748b;
+}
+.auth-gate-footer a {
+  color: var(--primary);
+  font-weight: 700;
+}
+
 /* 메인 지도 페이지 (with-mc.com 레이아웃 + 멀티매체 UX 고도화) */
 html, body {
   width: 100%;
