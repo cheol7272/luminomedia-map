@@ -1,4 +1,4 @@
-import { sb } from './supabase-client.js';
+import { sb } from './supabase-client.js?v=20261231a';
 
 /**
  * 단지명 정규화 키 (엑셀 재업로드·매체별 표기 차이와 무관하게 사진을 영구 유지/매칭)
