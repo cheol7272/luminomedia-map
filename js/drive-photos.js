@@ -173,6 +173,218 @@ export async function checkAdminDriveUploadStatus() {
 }
 
 /**
+ * 이미지 파일 클라이언트 최적화 (가로 최대 1920px 비율 유지 리사이즈 + 자동 밝기/대비 + JPEG 품질 최적화)
+ * - EXIF 회전 정보 보존 (스마트폰 촬영 사진 회전 방지)
+ * - 어두운 엘리베이터/로비 사진은 부드럽게 밝기 보정, 과노출은 하이라이트 억제 (256-LUT 고속 처리)
+ * - 사파리/안드로이드 WebView 등 모든 브라우저 호환 (ctx.filter 미사용)
+ */
+export async function optimizeImageFileForUpload(file, options = {}) {
+  const maxWidth = Number(options.maxWidth || 1920);
+  const autoEnhance = options.autoEnhance !== false;
+  const maxBytes = Number(options.maxBytes || (2.5 * 1024 * 1024));
+  const origBytes = Number(file?.size || 0);
+
+  // GIF(움짤)나 비이미지 파일은 원본 유지
+  if (!file || !file.type || !file.type.startsWith('image/') || file.type === 'image/gif') {
+    return {
+      file,
+      origWidth: 0,
+      origHeight: 0,
+      width: 0,
+      height: 0,
+      origBytes,
+      outBytes: origBytes,
+      enhanced: false,
+      brightnessAdjusted: 0,
+      skipped: true,
+    };
+  }
+
+  // 1. 이미지 디코딩 (EXIF 방향 자동 보정)
+  let source = null;
+  let origWidth = 0;
+  let origHeight = 0;
+  let closeSource = () => {};
+  try {
+    if (typeof createImageBitmap === 'function') {
+      try {
+        const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+        source = bmp;
+        origWidth = bmp.width;
+        origHeight = bmp.height;
+        closeSource = () => { try { bmp.close(); } catch { /* ignore */ } };
+      } catch {
+        const bmp = await createImageBitmap(file);
+        source = bmp;
+        origWidth = bmp.width;
+        origHeight = bmp.height;
+        closeSource = () => { try { bmp.close(); } catch { /* ignore */ } };
+      }
+    }
+    if (!source) {
+      const objUrl = URL.createObjectURL(file);
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('이미지 디코딩 실패'));
+        el.src = objUrl;
+      });
+      source = img;
+      origWidth = img.naturalWidth || img.width;
+      origHeight = img.naturalHeight || img.height;
+      closeSource = () => URL.revokeObjectURL(objUrl);
+    }
+
+    if (!origWidth || !origHeight) {
+      throw new Error('이미지 크기를 읽을 수 없습니다.');
+    }
+
+    // 2. 가로 최대 1920px 비율 유지 리사이즈 (작은 사진은 확대하지 않음)
+    const resized = origWidth > maxWidth;
+    const targetW = resized ? maxWidth : origWidth;
+    const targetH = resized ? Math.max(1, Math.round(origHeight * (maxWidth / origWidth))) : origHeight;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d', { willReadFrequently: autoEnhance });
+    // 투명 PNG 등을 JPEG 변환 시 검은 배경이 되지 않도록 흰색 바닥 채우기
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(source, 0, 0, targetW, targetH);
+
+    // 3. 자동 밝기/대비 최적화 (Luminance Histogram 기반 256-entry LUT)
+    let brightnessAdjusted = 0; // % 변화 추정치 (음수=어둡게, 양수=밝게)
+    let didEnhance = false;
+    if (autoEnhance) {
+      const sampleW = Math.min(240, targetW);
+      const sampleH = Math.max(1, Math.round(targetH * (sampleW / targetW)));
+      const sCanvas = document.createElement('canvas');
+      sCanvas.width = sampleW;
+      sCanvas.height = sampleH;
+      const sCtx = sCanvas.getContext('2d', { willReadFrequently: true });
+      sCtx.drawImage(canvas, 0, 0, sampleW, sampleH);
+      const sData = sCtx.getImageData(0, 0, sampleW, sampleH).data;
+
+      const hist = new Uint32Array(256);
+      const totalPx = sampleW * sampleH;
+      let lumSum = 0;
+      for (let i = 0; i < sData.length; i += 4) {
+        const y = Math.min(255, Math.max(0, Math.round(0.2126 * sData[i] + 0.7152 * sData[i + 1] + 0.0722 * sData[i + 2])));
+        hist[y] += 1;
+        lumSum += y;
+      }
+      const meanLum = lumSum / Math.max(1, totalPx);
+
+      const findPercentile = (pct) => {
+        const target = totalPx * pct;
+        let acc = 0;
+        for (let v = 0; v < 256; v++) {
+          acc += hist[v];
+          if (acc >= target) return v;
+        }
+        return 255;
+      };
+      const p02 = findPercentile(0.02);
+      const p98 = findPercentile(0.98);
+
+      // 부드러운 자동 레벨 범위 계산 (과보정 방지 클램핑)
+      const lo = Math.min(48, Math.max(0, p02));
+      const hi = Math.max(208, Math.min(255, p98));
+      const hasRangeStretch = (lo > 8 || hi < 245) && (hi - lo > 90);
+
+      // 평균 밝기 기준 부드러운 감마 보정 (실내/엘리베이터 어두운 사진 보정에 최적화)
+      let gamma = 1.0;
+      if (meanLum < 118) {
+        // 어두운 사진: 최대 gamma 0.72 까지 자연스럽게 밝기 상승
+        gamma = Math.max(0.72, Math.min(0.98, Math.log(0.51) / Math.log(Math.max(0.18, meanLum / 255))));
+        brightnessAdjusted = Math.round((1 / gamma - 1) * 100);
+      } else if (meanLum > 192) {
+        // 과노출 사진: 부드럽게 하이라이트 억제
+        gamma = Math.min(1.22, Math.max(1.03, Math.log(0.60) / Math.log(Math.min(0.94, meanLum / 255))));
+        brightnessAdjusted = -Math.round((gamma - 1) * 100);
+      }
+
+      if (hasRangeStretch || Math.abs(gamma - 1.0) >= 0.03) {
+        const lut = new Uint8Array(256);
+        const span = Math.max(1, hi - lo);
+        const stretchMix = 0.55; // 원본 톤을 해치지 않도록 55%만 소프트 블렌딩
+        for (let v = 0; v < 256; v++) {
+          const stretched = Math.min(255, Math.max(0, ((v - lo) / span) * 255));
+          const blended = hasRangeStretch ? (v * (1 - stretchMix) + stretched * stretchMix) : v;
+          const norm = Math.min(1, Math.max(0, blended / 255));
+          lut[v] = Math.min(255, Math.max(0, Math.round(Math.pow(norm, gamma) * 255)));
+        }
+
+        const imgData = ctx.getImageData(0, 0, targetW, targetH);
+        const d = imgData.data;
+        for (let i = 0; i < d.length; i += 4) {
+          d[i] = lut[d[i]];
+          d[i + 1] = lut[d[i + 1]];
+          d[i + 2] = lut[d[i + 2]];
+        }
+        ctx.putImageData(imgData, 0, 0);
+        didEnhance = true;
+      }
+    }
+
+    // 4. JPEG 품질 최적화 (선명도 유지 Q=0.86 시작, 2.5MB 초과 시 자동 하향)
+    const canvasToBlob = (q) => new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', q));
+    let outBlob = await canvasToBlob(0.86);
+    if (outBlob && outBlob.size > maxBytes) {
+      for (const q of [0.80, 0.74, 0.68]) {
+        const nextBlob = await canvasToBlob(q);
+        if (nextBlob) outBlob = nextBlob;
+        if (outBlob && outBlob.size <= maxBytes) break;
+      }
+    }
+
+    if (!outBlob) {
+      throw new Error('이미지 압축 변환에 실패했습니다.');
+    }
+
+    // 리사이즈/밝기보정이 전혀 없었고 원본이 더 작다면 원본 유지
+    if (!resized && !didEnhance && origBytes > 0 && outBlob.size >= origBytes) {
+      return {
+        file,
+        origWidth,
+        origHeight,
+        width: targetW,
+        height: targetH,
+        origBytes,
+        outBytes: origBytes,
+        enhanced: false,
+        brightnessAdjusted: 0,
+        skipped: false,
+      };
+    }
+
+    const baseName = String(file.name || 'photo').replace(/\.[^.]+$/, '');
+    const outFile = new File([outBlob], `${baseName}.jpg`, {
+      type: 'image/jpeg',
+      lastModified: Date.now(),
+    });
+
+    return {
+      file: outFile,
+      origWidth,
+      origHeight,
+      width: targetW,
+      height: targetH,
+      origBytes,
+      outBytes: outFile.size,
+      enhanced: didEnhance,
+      brightnessAdjusted,
+      skipped: false,
+    };
+  } finally {
+    closeSource();
+  }
+}
+
+/**
  * 웹에서 선택한 이미지 파일을 관리자(Admin) 구글 드라이브에만 중앙 저장하고
  * 공개 뷰어 권한 부여 후 map_complex_photos에 메타데이터 저장 → 로그인한 모든 계정에 즉시 공유!
  * (개인 계정에서 업로드해도 관리자 구글 드라이브로 자동 저장되며, Supabase Storage 미사용)
@@ -185,15 +397,18 @@ export async function uploadComplexPhotoFiles({
   caption = null,
   user = null,
   isAdmin = false,
+  optimize = true,
+  maxWidth = 1920,
+  autoEnhance = true,
   onProgress = null,
 }) {
   const fileList = Array.from(files || []).filter(f => f && f.type && f.type.startsWith('image/'));
   if (!fileList.length) throw new Error('업로드할 이미지 파일(JPG/PNG/WEBP 등)을 선택해 주세요.');
 
-  const MAX_BYTES = 15 * 1024 * 1024;
+  const MAX_RAW_BYTES = 30 * 1024 * 1024;
   for (const f of fileList) {
-    if (f.size > MAX_BYTES) {
-      throw new Error(`파일 "${f.name}"이 15MB를 초과합니다. 더 작은 사진으로 선택해 주세요.`);
+    if (f.size > MAX_RAW_BYTES) {
+      throw new Error(`파일 "${f.name}"이 30MB를 초과합니다. 더 작은 사진으로 선택해 주세요.`);
     }
   }
 
@@ -204,15 +419,45 @@ export async function uploadComplexPhotoFiles({
   const jwt = session?.access_token;
   if (!jwt) throw new Error('로그인이 필요합니다.');
 
+  // 업로드 전 모든 이미지 최적화 (가로 1920px 비율 리사이즈 + 밝기/품질 자동 최적화)
+  const prepared = [];
+  let totalOrigBytes = 0;
+  let totalOutBytes = 0;
+  let enhancedCount = 0;
+  for (let i = 0; i < fileList.length; i++) {
+    const raw = fileList[i];
+    totalOrigBytes += raw.size || 0;
+    if (optimize) {
+      if (onProgress) onProgress(i, fileList.length, `${raw.name} (1920px · 밝기/품질 최적화 중...)`);
+      const opt = await optimizeImageFileForUpload(raw, { maxWidth, autoEnhance });
+      totalOutBytes += opt.outBytes || opt.file.size || 0;
+      if (opt.enhanced) enhancedCount += 1;
+      prepared.push(opt.file);
+    } else {
+      if (raw.size > 15 * 1024 * 1024) {
+        throw new Error(`파일 "${raw.name}"이 15MB를 초과합니다. 최적화 옵션을 켜고 올려주세요.`);
+      }
+      totalOutBytes += raw.size || 0;
+      prepared.push(raw);
+    }
+  }
+
   const inserted = [];
   let nonPublicCount = 0;
+  const stats = {
+    totalOrigBytes,
+    totalOutBytes,
+    enhancedCount,
+    optimized: Boolean(optimize),
+    maxWidth,
+  };
 
   // 1순위: 서버 Edge Function (upload-complex-photo) → 무조건 관리자 구글 드라이브로 저장
   const status = await checkAdminDriveUploadStatus();
   if (status.adminDriveReady) {
-    for (let i = 0; i < fileList.length; i++) {
-      const file = fileList[i];
-      if (onProgress) onProgress(i, fileList.length, file.name);
+    for (let i = 0; i < prepared.length; i++) {
+      const file = prepared[i];
+      if (onProgress) onProgress(i, prepared.length, file.name);
 
       const fd = new FormData();
       fd.append('file', file, file.name);
@@ -240,8 +485,8 @@ export async function uploadComplexPhotoFiles({
       if (!json.isPublic) nonPublicCount += 1;
       if (json.photo) inserted.push(json.photo);
     }
-    if (onProgress) onProgress(fileList.length, fileList.length, '완료');
-    return { inserted, nonPublicCount, target: 'admin_gdrive' };
+    if (onProgress) onProgress(prepared.length, prepared.length, '완료');
+    return { inserted, nonPublicCount, target: 'admin_gdrive', stats };
   }
 
   // 2순위: 관리자 계정이 직접 브라우저에 Google Drive 토큰을 연결해 둔 경우에만 직접 업로드 허용
@@ -249,9 +494,9 @@ export async function uploadComplexPhotoFiles({
   if (isAdmin && window.LuminosGDrive) {
     const tok = await window.LuminosGDrive.ensureToken(sb);
     if (tok) {
-      for (let i = 0; i < fileList.length; i++) {
-        const file = fileList[i];
-        if (onProgress) onProgress(i, fileList.length, file.name);
+      for (let i = 0; i < prepared.length; i++) {
+        const file = prepared[i];
+        if (onProgress) onProgress(i, prepared.length, file.name);
 
         const extMatch = String(file.name || '').match(/\.([a-zA-Z0-9]{2,5})$/);
         const ext = extMatch ? extMatch[1].toLowerCase() : (file.type === 'image/png' ? 'png' : 'jpg');
@@ -280,8 +525,8 @@ export async function uploadComplexPhotoFiles({
         if (error) throw error;
         inserted.push(data);
       }
-      if (onProgress) onProgress(fileList.length, fileList.length, '완료');
-      return { inserted, nonPublicCount, target: 'admin_gdrive' };
+      if (onProgress) onProgress(prepared.length, prepared.length, '완료');
+      return { inserted, nonPublicCount, target: 'admin_gdrive', stats };
     }
   }
 
