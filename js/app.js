@@ -1,5 +1,5 @@
 import { DEFAULT_CENTER, formatNumber, formatPrice, escapeHtml, showToast } from './config.js';
-import { sb, getCurrentUser, checkIsAdmin, fetchSiteConfig, fetchMediaTypes } from './supabase-client.js';
+import { sb, getCurrentUser, fetchMyCrmProfile, checkIsAdmin, fetchSiteConfig, fetchMediaTypes } from './supabase-client.js?v=20261231a';
 import { DualMapEngine } from './map-engine.js?v=20261230i';
 import { DISTRICT_COORDS, SUB_DISTRICT_COORDS } from './korea-coords.js';
 import {
@@ -11,8 +11,8 @@ import {
   fetchComplexNotesIndex,
   getInstallLocationForItem,
   saveComplexInstallLocation,
-} from './drive-photos.js';
-import { openCrmQuoteModal } from './crm-quote.js?v=20261230i';
+} from './drive-photos.js?v=20261231a';
+import { openCrmQuoteModal } from './crm-quote.js?v=20261231a';
 
 const STORAGE_CART_KEY = 'admap_guest_cart_v1';
 const STORAGE_RECENT_KEY = 'admap_guest_recent_v1';
@@ -29,7 +29,12 @@ const BUNDLED_DATA_FILES = [
 const state = {
   siteConfig: null,
   user: null,
+  profile: null,
   isAdmin: false,
+  appInitialized: false,
+  _initInFlight: false,
+  _welcomeShown: false,
+  gateMode: 'login',
   mediaTypes: [],
   mediaTypeMap: new Map(),
   allItems: [],           // 전체 메모리 캐시 (클라이언트 초고속 필터링용)
@@ -57,10 +62,181 @@ const state = {
 };
 
 // ============================================================================
-// 초기화
+// 루미노미디어 CRM 통합 인증 게이트 & 앱 초기화
 // ============================================================================
-async function bootstrap() {
-  bindUIEvents();
+function setGateMode(mode) {
+  state.gateMode = mode;
+  const isSignup = mode === 'signup';
+  document.getElementById('gate-mode-login').className = `btn btn-sm ${isSignup ? 'btn-outline' : 'btn-primary'}`;
+  document.getElementById('gate-mode-signup').className = `btn btn-sm ${isSignup ? 'btn-primary' : 'btn-outline'}`;
+  document.getElementById('gate-display-name-wrap').classList.toggle('hidden', !isSignup);
+  document.getElementById('gate-signup-note').classList.toggle('hidden', !isSignup);
+  document.getElementById('btn-gate-submit').textContent = isSignup ? '가입 승인 요청' : '로그인';
+  document.getElementById('gate-password').autocomplete = isSignup ? 'new-password' : 'current-password';
+  const msgEl = document.getElementById('gate-msg');
+  msgEl.style.display = 'none';
+}
+
+function showAuthGateLogin(errText = '') {
+  document.body.classList.add('auth-locked');
+  document.getElementById('welcome-overlay')?.classList.add('hidden');
+  document.getElementById('auth-gate-overlay')?.classList.remove('hidden');
+  const loginView = document.getElementById('auth-gate-login-view');
+  const pendingView = document.getElementById('auth-gate-pending-view');
+  if (loginView) loginView.style.display = 'block';
+  if (pendingView) { pendingView.style.display = 'none'; pendingView.classList.add('hidden'); }
+  const msgEl = document.getElementById('gate-msg');
+  if (msgEl) {
+    if (errText) {
+      msgEl.textContent = errText;
+      msgEl.style.color = 'var(--danger)';
+      msgEl.style.display = 'block';
+    } else {
+      msgEl.style.display = 'none';
+    }
+  }
+}
+
+function showAuthGatePending(profile, user) {
+  document.body.classList.add('auth-locked');
+  document.getElementById('welcome-overlay')?.classList.add('hidden');
+  document.getElementById('auth-gate-overlay')?.classList.remove('hidden');
+  const loginView = document.getElementById('auth-gate-login-view');
+  const pendingView = document.getElementById('auth-gate-pending-view');
+  if (loginView) loginView.style.display = 'none';
+  if (pendingView) { pendingView.style.display = 'flex'; pendingView.classList.remove('hidden'); }
+
+  const status = profile?.status || 'pending';
+  const isRejected = status === 'rejected';
+  const isSuspended = status === 'suspended';
+  document.getElementById('gate-pending-badge').textContent = isRejected ? '거절됨' : (isSuspended ? '이용 정지' : '승인 대기');
+  document.getElementById('gate-pending-title').textContent = isRejected
+    ? '가입 승인이 거절되었습니다'
+    : (isSuspended ? '이용이 정지된 계정입니다' : '관리자 승인 대기 중입니다');
+  document.getElementById('gate-pending-desc').innerHTML = `계정: <strong>${escapeHtml(user?.email || profile?.email || '')}</strong><br>` +
+    (isRejected || isSuspended
+      ? '자세한 내용은 루미노미디어 관리자에게 문의해 주세요.'
+      : '신규 회원가입 계정은 루미노미디어 CRM <strong>관리자 승인</strong> 완료 후 이용할 수 있습니다.');
+}
+
+function lockAppAndRequireAuth(errText = '') {
+  state.user = null;
+  state.profile = null;
+  state.isAdmin = false;
+  state.allItems = [];
+  state.filteredItems = [];
+  state.cart = [];
+  state.recent = [];
+  state.photoIndex = new Map();
+  state.notesIndex = new Map();
+  state.selectedItemIds.clear();
+  state.selectMode = false;
+  document.querySelectorAll('.modal-backdrop.open').forEach(el => el.classList.remove('open'));
+  if (state.engine) {
+    state.engine.clearSearchMarker?.();
+    state.engine.clearRadiusCircle?.();
+    state.engine.renderGroupedMarkers?.([]);
+  }
+  const listEl = document.getElementById('search-results-list');
+  if (listEl) listEl.innerHTML = '';
+  const cntEl = document.getElementById('result-count-num');
+  if (cntEl) cntEl.textContent = '0';
+  showAuthGateLogin(errText);
+}
+
+function bindAuthGateEvents() {
+  document.getElementById('gate-mode-login')?.addEventListener('click', () => setGateMode('login'));
+  document.getElementById('gate-mode-signup')?.addEventListener('click', () => setGateMode('signup'));
+
+  document.getElementById('auth-gate-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = document.getElementById('gate-email').value.trim();
+    const password = document.getElementById('gate-password').value;
+    const displayName = document.getElementById('gate-display-name').value.trim();
+    const msgEl = document.getElementById('gate-msg');
+    const btn = document.getElementById('btn-gate-submit');
+    btn.disabled = true;
+    msgEl.style.color = 'var(--text-muted)';
+    msgEl.textContent = state.gateMode === 'login' ? '루미노미디어 CRM 계정 확인 중…' : '가입 승인 요청 중…';
+    msgEl.style.display = 'block';
+
+    try {
+      if (state.gateMode === 'login') {
+        const { error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+        await evaluateAuthAndBoot();
+      } else {
+        const opts = displayName ? { data: { display_name: displayName } } : undefined;
+        const { data, error } = await sb.auth.signUp({ email, password, options: opts });
+        if (error) throw error;
+        if (data.session) {
+          showToast('가입 요청 완료! 관리자 승인 후 이용하실 수 있습니다.', 'success', 4500);
+          await evaluateAuthAndBoot();
+        } else {
+          msgEl.style.color = 'var(--success)';
+          msgEl.textContent = '가입 요청이 접수되었습니다. 이메일 인증 및 CRM 관리자 승인 완료 후 로그인해 주세요.';
+        }
+      }
+    } catch (err) {
+      msgEl.style.color = 'var(--danger)';
+      msgEl.textContent = err.message || '로그인에 실패했습니다.';
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById('btn-gate-refresh-approval')?.addEventListener('click', async () => {
+    await evaluateAuthAndBoot();
+  });
+
+  document.getElementById('btn-gate-pending-logout')?.addEventListener('click', async () => {
+    await sb.auth.signOut();
+    lockAppAndRequireAuth();
+    showToast('로그아웃되었습니다.');
+  });
+}
+
+async function evaluateAuthAndBoot() {
+  const user = await getCurrentUser();
+  if (!user) {
+    lockAppAndRequireAuth();
+    return;
+  }
+
+  const [profile, isAdmin] = await Promise.all([
+    fetchMyCrmProfile(user.id),
+    checkIsAdmin(),
+  ]);
+
+  const approved = Boolean((profile && profile.status === 'approved') || isAdmin);
+  if (!approved) {
+    state.user = user;
+    state.profile = profile;
+    state.isAdmin = false;
+    showAuthGatePending(profile, user);
+    return;
+  }
+
+  state.user = user;
+  state.profile = profile;
+  state.isAdmin = isAdmin;
+
+  // 승인된 CRM 계정: 잠금 해제
+  document.getElementById('auth-gate-overlay')?.classList.add('hidden');
+  document.body.classList.remove('auth-locked');
+
+  if (!state.appInitialized) {
+    await initializeUnlockedApp();
+  } else {
+    await refreshAuthState();
+    await loadUserLists();
+    applyFiltersAndRender();
+  }
+}
+
+async function initializeUnlockedApp() {
+  if (state._initInFlight) return;
+  state._initInFlight = true;
   try {
     state.siteConfig = await fetchSiteConfig();
     applySiteBranding();
@@ -76,45 +252,38 @@ async function bootstrap() {
     renderWelcomeBadges();
     renderMediaChips();
 
-    // 지도 엔진 초기화 (카카오 키 유무에 따라 자동 전환)
-    state.engine = new DualMapEngine('map-container', 'roadview-container', {
-      kakaoJsKey: state.siteConfig.kakaoJsKey,
-      defaultLat: state.siteConfig.defaultLat || DEFAULT_CENTER.lat,
-      defaultLng: state.siteConfig.defaultLng || DEFAULT_CENTER.lng,
-      onMarkerGroupClick: handleMarkerGroupClick,
-      onMapClick: handleMapClick,
-      onBoundsChange: () => {
-        if (!state.boundsOnly) return;
-        clearTimeout(state._boundsTimer);
-        state._boundsTimer = setTimeout(() => {
-          if (state._keepFocusOnNextIdle) {
-            state._keepFocusOnNextIdle = false;
-          } else {
-            state.focusKeyword = '';
-          }
-          applyFiltersAndRender();
-        }, 120);
-      },
-    });
+    if (!state.engine) {
+      state.engine = new DualMapEngine('map-container', 'roadview-container', {
+        kakaoJsKey: state.siteConfig.kakaoJsKey,
+        defaultLat: state.siteConfig.defaultLat || DEFAULT_CENTER.lat,
+        defaultLng: state.siteConfig.defaultLng || DEFAULT_CENTER.lng,
+        onMarkerGroupClick: handleMarkerGroupClick,
+        onMapClick: handleMapClick,
+        onBoundsChange: () => {
+          if (!state.boundsOnly) return;
+          clearTimeout(state._boundsTimer);
+          state._boundsTimer = setTimeout(() => {
+            if (state._keepFocusOnNextIdle) {
+              state._keepFocusOnNextIdle = false;
+            } else {
+              state.focusKeyword = '';
+            }
+            applyFiltersAndRender();
+          }, 120);
+        },
+      });
 
-    const mode = await state.engine.init({
-      lat: state.siteConfig.defaultLat || DEFAULT_CENTER.lat,
-      lng: state.siteConfig.defaultLng || DEFAULT_CENTER.lng,
-      zoom: state.siteConfig.defaultZoom || DEFAULT_CENTER.zoom,
-    });
-    updateEngineStatusBadge(mode);
+      const mode = await state.engine.init({
+        lat: state.siteConfig.defaultLat || DEFAULT_CENTER.lat,
+        lng: state.siteConfig.defaultLng || DEFAULT_CENTER.lng,
+        zoom: state.siteConfig.defaultZoom || DEFAULT_CENTER.zoom,
+      });
+      updateEngineStatusBadge(mode);
+    } else {
+      state.engine.invalidateSize();
+    }
 
-    // 인증 상태 로드 (루미노미디어 CRM 앱과 동일 Supabase 세션 실시간 동기화)
     await refreshAuthState();
-    sb.auth.onAuthStateChange(async () => {
-      await refreshAuthState();
-    });
-    window.addEventListener('storage', async (ev) => {
-      if (ev.key && ev.key.includes('auth-token')) {
-        await refreshAuthState();
-        await loadUserLists();
-      }
-    });
 
     // 매체 데이터, 구글 드라이브 설치 사진, 수기 설치위치 인덱스 병렬 로드
     const [, photoRes, notesIdx] = await Promise.all([
@@ -124,13 +293,42 @@ async function bootstrap() {
     ]);
     state.photoIndex = photoRes.index;
     state.notesIndex = notesIdx;
-    renderMediaChips(); // 건수 반영
+    renderMediaChips();
     await loadUserLists();
     applyFiltersAndRender();
+
+    state.appInitialized = true;
+    if (!state._welcomeShown) {
+      state._welcomeShown = true;
+      document.getElementById('welcome-overlay')?.classList.remove('hidden');
+    }
   } catch (err) {
     console.error('초기화 오류:', err);
     showToast(`초기화 오류: ${err?.message || JSON.stringify(err)}`, 'error', 5000);
+  } finally {
+    state._initInFlight = false;
   }
+}
+
+async function bootstrap() {
+  bindUIEvents();
+  bindAuthGateEvents();
+
+  // 로그인 상태 실시간 동기화 (애드맵 ↔ 루미노미디어 CRM 동일 브라우저 탭 연동)
+  sb.auth.onAuthStateChange(async (event) => {
+    if (event === 'SIGNED_OUT') {
+      lockAppAndRequireAuth();
+    } else if (event === 'SIGNED_IN') {
+      await evaluateAuthAndBoot();
+    }
+  });
+  window.addEventListener('storage', async (ev) => {
+    if (ev.key && ev.key.includes('auth-token')) {
+      await evaluateAuthAndBoot();
+    }
+  });
+
+  await evaluateAuthAndBoot();
 }
 
 function applySiteBranding() {
@@ -167,6 +365,10 @@ function updateEngineStatusBadge(mode) {
 // 데이터 로딩 (Supabase DB 우선 + 로컬 번들 9,702건 자동 폴백)
 // ============================================================================
 async function loadAllMediaItems() {
+  if (!state.user || (state.profile?.status !== 'approved' && !state.isAdmin)) {
+    state.allItems = [];
+    return;
+  }
   const listEl = document.getElementById('search-results-list');
   listEl.innerHTML = `<div class="sidebar-empty" style="padding:20px;">매체 데이터를 불러오는 중...</div>`;
 
@@ -1305,8 +1507,8 @@ async function refreshAuthState() {
     `;
     document.getElementById('btn-logout').addEventListener('click', async () => {
       await sb.auth.signOut();
+      lockAppAndRequireAuth();
       showToast('로그아웃되었습니다.');
-      await loadUserLists();
     });
   } else {
     emailEl.textContent = '비회원 모드';
