@@ -18,7 +18,7 @@ import {
   saveComplexInstallLocation,
   checkAdminDriveUploadStatus,
   uploadComplexPhotoFiles,
-} from './drive-photos.js?v=20261231c';
+} from './drive-photos.js?v=20261231d';
 
 const BUNDLED_SYNC_LIST = [
   { code: 'mediameet', name: '미디어믿', file: './data/mediameet.json', origFile: 'MEDIA_MEET_설치리스트_261207.xlsx', excluded: 3 },
@@ -1460,24 +1460,33 @@ function bindPhotoManagerEvents() {
     pp.textContent = '5%';
     pm.textContent = '구글 드라이브 연결 확인 중...';
 
+    const optimize = document.getElementById('ph-opt-resize')?.checked !== false;
+    const autoEnhance = document.getElementById('ph-opt-enhance')?.checked !== false;
     try {
-      const { inserted, nonPublicCount } = await uploadComplexPhotoFiles({
+      const { inserted, nonPublicCount, stats } = await uploadComplexPhotoFiles({
         files: selectedFiles,
         complexName,
         mediaCode,
         caption,
         user: adminState.user,
         isAdmin: true,
+        optimize,
+        maxWidth: 1920,
+        autoEnhance,
         onProgress: (done, total, fname) => {
           const pct = Math.min(100, Math.round((done / Math.max(1, total)) * 100));
           pb.style.width = `${Math.max(5, pct)}%`;
           pp.textContent = `${pct}%`;
-          pm.textContent = done < total ? `관리자 구글 드라이브 업로드 중 (${done + 1}/${total}): ${fname}` : `완료! 총 ${total}장 저장됨 (모든 계정 공유)`;
+          pm.textContent = done < total ? `처리 중 (${done + 1}/${total}): ${fname}` : `완료! 총 ${total}장 저장됨 (모든 계정 공유)`;
         },
       });
       await updatePhotoGDriveStatus();
+      const fmtMb = (b) => b >= 1024 * 1024 ? `${(b / (1024 * 1024)).toFixed(1)}MB` : `${Math.round(b / 1024)}KB`;
+      const optNote = stats?.optimized && stats.totalOrigBytes > 0
+        ? ` · ${fmtMb(stats.totalOrigBytes)}→${fmtMb(stats.totalOutBytes)}(1920px${stats.enhancedCount ? `, 밝기보정 ${stats.enhancedCount}장` : ''})`
+        : '';
       const extraNote = nonPublicCount > 0 ? ` (참고: ${nonPublicCount}장은 드라이브 폴더 공유 설정을 확인해 주세요)` : '';
-      showToast(`${complexName} 사진 ${inserted.length}장이 구글 드라이브에 저장되었습니다!${extraNote}`, 'success', 5000);
+      showToast(`${complexName} 사진 ${inserted.length}장 저장 완료${optNote}${extraNote}`, 'success', 5500);
       selectedFiles = [];
       renderSelectedFiles();
       document.getElementById('ph-caption').value = '';
