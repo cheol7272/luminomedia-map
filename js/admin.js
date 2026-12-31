@@ -16,7 +16,8 @@ import {
   fetchComplexNotesIndex,
   getInstallLocationForItem,
   saveComplexInstallLocation,
-} from './drive-photos.js?v=20261231a';
+  uploadComplexPhotoFiles,
+} from './drive-photos.js?v=20261231b';
 
 const BUNDLED_SYNC_LIST = [
   { code: 'mediameet', name: '미디어믿', file: './data/mediameet.json', origFile: 'MEDIA_MEET_설치리스트_261207.xlsx', excluded: 3 },
@@ -136,7 +137,10 @@ function switchSection(sec) {
     loadManageItems();
     loadHyundaiHTLocations();
   }
-  if (sec === 'photos') loadPhotoList();
+  if (sec === 'photos') {
+    updatePhotoGDriveStatus();
+    loadPhotoList();
+  }
 }
 
 // ============================================================================
@@ -1313,7 +1317,187 @@ async function startBatchKakaoGeocode() {
 // ============================================================================
 // 6. 단지별 설치 사진 관리 (Google Drive 전용 · 엑셀 갱신 시 영구 유지)
 // ============================================================================
+async function updatePhotoGDriveStatus() {
+  const badge = document.getElementById('ph-gdrive-badge');
+  if (!badge) return false;
+  badge.className = 'badge badge-neutral';
+  badge.textContent = '구글 드라이브 연결 확인 중...';
+  const gd = window.LuminosGDrive;
+  if (!gd) {
+    badge.className = 'badge badge-scheduled';
+    badge.textContent = '드라이브 모듈 로드 안 됨';
+    return false;
+  }
+  const tok = await gd.ensureToken(sb);
+  if (tok) {
+    badge.className = 'badge badge-success';
+    badge.textContent = '● 구글 드라이브 연결됨 (직접 업로드 가능)';
+    return true;
+  }
+  badge.className = 'badge badge-scheduled';
+  badge.textContent = '○ 구글 드라이브 미연결 (CRM에서 1회 연결 필요)';
+  return false;
+}
+
 function bindPhotoManagerEvents() {
+  let selectedFiles = [];
+
+  // 등록 방식 탭 전환 (웹 직접 업로드 / 링크 등록)
+  const setPhotoMode = (mode) => {
+    const isUpload = mode === 'upload';
+    document.getElementById('btn-ph-mode-upload').className = `btn btn-sm ${isUpload ? 'btn-primary' : 'btn-outline'}`;
+    document.getElementById('btn-ph-mode-link').className = `btn btn-sm ${isUpload ? 'btn-outline' : 'btn-primary'}`;
+    const upPanel = document.getElementById('ph-upload-panel');
+    const linkForm = document.getElementById('photo-add-form');
+    if (upPanel) upPanel.style.display = isUpload ? 'block' : 'none';
+    if (linkForm) {
+      linkForm.classList.toggle('hidden', isUpload);
+      linkForm.style.display = isUpload ? 'none' : 'flex';
+    }
+  };
+  document.getElementById('btn-ph-mode-upload')?.addEventListener('click', () => setPhotoMode('upload'));
+  document.getElementById('btn-ph-mode-link')?.addEventListener('click', () => setPhotoMode('link'));
+  document.getElementById('btn-ph-check-drive')?.addEventListener('click', async () => {
+    const ok = await updatePhotoGDriveStatus();
+    showToast(ok ? '구글 드라이브 연결이 확인되었습니다!' : '아직 구글 드라이브 권한이 연결되지 않았습니다. CRM 설정에서 연결해 주세요.', ok ? 'success' : 'warning');
+  });
+
+  // 파일 미리보기 렌더링
+  const renderSelectedFiles = () => {
+    const grid = document.getElementById('ph-file-preview-grid');
+    if (!grid) return;
+    if (!selectedFiles.length) {
+      grid.classList.add('hidden');
+      grid.innerHTML = '';
+      return;
+    }
+    grid.classList.remove('hidden');
+    grid.style.display = 'flex';
+    grid.innerHTML = selectedFiles.map((file, idx) => {
+      const objUrl = URL.createObjectURL(file);
+      const sizeKb = Math.round(file.size / 1024);
+      const sizeLbl = sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)}MB` : `${sizeKb}KB`;
+      return `
+        <div class="photo-file-chip">
+          <img src="${objUrl}" alt="${escapeHtml(file.name)}" />
+          <button type="button" class="chip-del" data-rm-file="${idx}" title="제외">✕</button>
+          <div class="text-sm text-muted" style="font-size:10.5px;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(file.name)}</div>
+          <div style="font-size:10px;color:#64748b;">${sizeLbl}</div>
+        </div>
+      `;
+    }).join('');
+    grid.querySelectorAll('[data-rm-file]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        selectedFiles.splice(Number(btn.dataset.rmFile), 1);
+        renderSelectedFiles();
+      });
+    });
+  };
+
+  const addFiles = (fileList) => {
+    const imgs = Array.from(fileList || []).filter(f => f && f.type && f.type.startsWith('image/'));
+    if (!imgs.length) {
+      showToast('이미지 파일(JPG, PNG, WEBP 등)만 선택할 수 있습니다.', 'warning');
+      return;
+    }
+    selectedFiles.push(...imgs);
+    renderSelectedFiles();
+  };
+
+  const dropzone = document.getElementById('ph-dropzone');
+  const fileInput = document.getElementById('ph-file-input');
+  document.getElementById('btn-ph-pick-files')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    fileInput?.click();
+  });
+  dropzone?.addEventListener('click', () => fileInput?.click());
+  fileInput?.addEventListener('change', () => {
+    addFiles(fileInput.files);
+    fileInput.value = '';
+  });
+  dropzone?.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    dropzone.classList.add('dragover');
+  });
+  dropzone?.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+  dropzone?.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropzone.classList.remove('dragover');
+    addFiles(e.dataTransfer?.files);
+  });
+
+  document.getElementById('btn-ph-clear-files')?.addEventListener('click', () => {
+    selectedFiles = [];
+    renderSelectedFiles();
+  });
+
+  // 웹 직접 업로드 → Google Drive에만 저장 + DB 메타데이터 연결
+  document.getElementById('btn-ph-upload-save')?.addEventListener('click', async () => {
+    const complexName = document.getElementById('ph-complex-name').value.trim();
+    const mediaCode = document.getElementById('ph-media-scope').value || null;
+    const caption = document.getElementById('ph-caption').value.trim() || null;
+
+    if (!complexName) {
+      showToast('먼저 단지명을 입력해 주세요.', 'warning');
+      document.getElementById('ph-complex-name').focus();
+      return;
+    }
+    if (!selectedFiles.length) {
+      showToast('업로드할 사진 파일을 먼저 선택해 주세요.', 'warning');
+      return;
+    }
+
+    const btn = document.getElementById('btn-ph-upload-save');
+    const pw = document.getElementById('ph-upload-progress-wrap');
+    const pb = document.getElementById('ph-upload-progress-bar');
+    const pm = document.getElementById('ph-upload-progress-msg');
+    const pp = document.getElementById('ph-upload-progress-pct');
+
+    btn.disabled = true;
+    pw.classList.remove('hidden');
+    pb.style.width = '5%';
+    pp.textContent = '5%';
+    pm.textContent = '구글 드라이브 연결 확인 중...';
+
+    try {
+      const { inserted, nonPublicCount } = await uploadComplexPhotoFiles({
+        files: selectedFiles,
+        complexName,
+        mediaCode,
+        caption,
+        user: adminState.user,
+        onProgress: (done, total, fname) => {
+          const pct = Math.min(100, Math.round((done / Math.max(1, total)) * 100));
+          pb.style.width = `${Math.max(5, pct)}%`;
+          pp.textContent = `${pct}%`;
+          pm.textContent = done < total ? `구글 드라이브 업로드 중 (${done + 1}/${total}): ${fname}` : `완료! 총 ${total}장 저장됨`;
+        },
+      });
+      await updatePhotoGDriveStatus();
+      const extraNote = nonPublicCount > 0 ? ` (참고: ${nonPublicCount}장은 드라이브 폴더 공유 설정을 확인해 주세요)` : '';
+      showToast(`${complexName} 사진 ${inserted.length}장이 구글 드라이브에 저장되었습니다!${extraNote}`, 'success', 5000);
+      selectedFiles = [];
+      renderSelectedFiles();
+      document.getElementById('ph-caption').value = '';
+      await loadPhotoList();
+    } catch (err) {
+      if (err.message === 'GDRIVE_NOT_CONNECTED') {
+        pm.textContent = '구글 드라이브 권한 연결이 필요합니다.';
+        const openCrm = confirm(
+          '웹에서 직접 사진을 올려 구글 드라이브에 저장하려면 Google Drive 권한이 필요합니다.\n\n' +
+          '• [확인]을 누르면 루미노미디어 CRM 설정 화면으로 이동합니다. 그곳에서 Google 계정을 1회 연결한 뒤 다시 시도해 주세요.\n' +
+          '• 또는 [🔗 구글 드라이브 링크로 등록] 탭으로 바로 등록할 수도 있습니다.'
+        );
+        if (openCrm) window.open('https://cheol7272.github.io/adflow-crm/#settings', '_blank', 'noopener');
+      } else {
+        pm.textContent = `오류: ${err.message}`;
+        showToast(`업로드 오류: ${err.message}`, 'error', 5000);
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   // 단지명 입력 시 자동완성 후보 조회 (DB + 번들)
   let acTimer = null;
   document.getElementById('ph-complex-name')?.addEventListener('input', (e) => {
