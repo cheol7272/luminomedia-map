@@ -26,6 +26,44 @@
     return '';
   }
 
+  async function ensureToken(sb) {
+    const existing = getToken();
+    if (existing) return existing;
+    if (!sb || !sb.functions || !sb.functions.invoke) return '';
+    try {
+      const { data, error } = await sb.functions.invoke('google-oauth', { body: { action: 'refresh' } });
+      if (!error && data && data.ok && data.access_token) {
+        const scopes = String(data.scope || '');
+        if (!scopes || scopes.includes('drive')) {
+          setToken(data.access_token, data.expires_in || 3500);
+          localStorage.setItem('luminos_gcal_token', data.access_token);
+          localStorage.setItem('luminos_gcal_token_exp', String(Date.now() + (Number(data.expires_in || 3500) * 1000)));
+          localStorage.setItem('luminos_gcal_has_drive', '1');
+          return data.access_token;
+        }
+      }
+    } catch (err) {
+      console.warn('Google Drive 토큰 자동 갱신 실패:', err);
+    }
+    return '';
+  }
+
+  async function setPublicReadPermission(fileId, tok) {
+    try {
+      const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/permissions`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${tok}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ role: 'reader', type: 'anyone' })
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
   function setToken(accessToken, expiresInSec) {
     if (!accessToken) {
       localStorage.removeItem(TOKEN_KEY);
@@ -41,7 +79,7 @@
   }
 
   function isConnected() {
-    return Boolean(getClientId() && getToken());
+    return Boolean(getToken());
   }
 
   async function ensureSubfolder(name, parentId = BACKUP_FOLDER_ID) {
@@ -103,8 +141,8 @@
     return created.id;
   }
 
-  async function uploadBlob(blob, filename, subfolder = 'AdMedia') {
-    const tok = getToken();
+  async function uploadBlob(blob, filename, subfolder = 'AdMedia', opts = {}) {
+    const tok = opts.token || getToken();
     if (!tok) throw new Error('GDRIVE_NOT_CONNECTED');
 
     const folderId = await ensureSubfolder(subfolder);
@@ -131,6 +169,10 @@
       throw new Error(err?.error?.message || `Google Drive 업로드 실패 (${res.status})`);
     }
     const data = await res.json();
+    let isPublic = false;
+    if (opts.makePublic !== false && data.id) {
+      isPublic = await setPublicReadPermission(data.id, tok);
+    }
     return {
       ok: true,
       fileId: data.id,
@@ -138,7 +180,8 @@
       mimeType: data.mimeType || blob.type || '',
       size: Number(data.size || blob.size || 0),
       url: data.webViewLink || `https://drive.google.com/file/d/${data.id}/view`,
-      storage: 'gdrive'
+      storage: 'gdrive',
+      isPublic
     };
   }
 
@@ -168,6 +211,8 @@
     isConnected,
     getToken,
     setToken,
+    ensureToken,
+    setPublicReadPermission,
     uploadBlob,
     uploadDataUrl,
     downloadFileBlob
