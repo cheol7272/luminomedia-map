@@ -9,28 +9,35 @@
   <link rel="stylesheet" href="./css/admin.css" />
 </head>
 <body>
-  <!-- 관리자 로그인 화면 -->
+  <!-- 관리자 로그인 화면 (루미노미디어 CRM 통합 계정 연동) -->
   <div class="admin-login-screen" id="admin-login-screen">
     <div class="admin-login-card">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
-        <span class="badge badge-info">AdMap Admin</span>
-        <a href="./index.html" class="text-sm text-muted">← 지도 페이지로 돌아가기</a>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;gap:8px;flex-wrap:wrap;">
+        <img src="./luminos-logo.png" alt="LUMINOS Media" style="height:28px;object-fit:contain;" />
+        <span class="badge badge-info">AdMap Admin · CRM 연동</span>
       </div>
       <h1>관리자 로그인</h1>
-      <p>등록된 관리자 계정(Supabase Auth)으로 로그인하여 엑셀 DB와 지도 설정을 관리하세요.</p>
+      <p>루미노미디어 CRM 관리자 계정으로 로그인하여 엑셀 DB와 지도 설정을 관리하세요.</p>
+
+      <div style="margin-bottom:12px;padding:9px 11px;background:#eff6ff;border-radius:8px;font-size:12.5px;color:#1e3a8a;line-height:1.5;">
+        🔗 루미노미디어 CRM(<a href="https://cheol7272.github.io/adflow-crm/" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:700;">열기 ↗</a>)과 동일한 계정으로 자동 연동됩니다.
+      </div>
 
       <form id="admin-login-form" style="display:flex;flex-direction:column;gap:12px;">
         <div>
           <label class="field-label">관리자 이메일</label>
-          <input type="email" id="admin-email" class="input" required value="cheol7272@gmail.com" placeholder="cheol7272@gmail.com" />
+          <input type="email" id="admin-email" class="input" required autocomplete="email" placeholder="cheol7272@gmail.com" />
         </div>
         <div>
           <label class="field-label">비밀번호</label>
-          <input type="password" id="admin-password" class="input" required placeholder="Supabase 계정 비밀번호" />
+          <input type="password" id="admin-password" class="input" required autocomplete="current-password" placeholder="루미노미디어 CRM 비밀번호" />
         </div>
         <div id="admin-login-error" class="text-sm" style="color:var(--danger);display:none;"></div>
         <button type="submit" class="btn btn-primary btn-lg" id="btn-admin-login">관리자 콘솔 입장</button>
       </form>
+      <div style="margin-top:12px;text-align:center;">
+        <a href="./index.html" class="text-sm text-muted">← 지도 페이지로 돌아가기</a>
+      </div>
     </div>
   </div>
 
@@ -532,6 +539,6 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script type="module" src="./js/admin.js?v=20261230j"></script>
+  <script type="module" src="./js/admin.js?v=20261231a"></script>
 </body>
 </html>
