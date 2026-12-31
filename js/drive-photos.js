@@ -1,4 +1,5 @@
 import { sb } from './supabase-client.js?v=20261231a';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 /**
  * 단지명 정규화 키 (엑셀 재업로드·매체별 표기 차이와 무관하게 사진을 영구 유지/매칭)
@@ -150,8 +151,31 @@ export async function saveComplexInstallLocation({ mediaCode, complexName, insta
 }
 
 /**
- * 웹에서 선택한 이미지 파일을 구글 드라이브에만 직접 업로드하고(Supabase Storage 미사용),
- * 공개 뷰어 권한 설정 후 map_complex_photos 테이블에는 가벼운 메타데이터/링크만 저장.
+ * 관리자 구글 드라이브 중앙 업로드 가능 여부 확인 (토큰 노출 없음 · 전 계정 공통 호출)
+ */
+export async function checkAdminDriveUploadStatus() {
+  try {
+    const { data, error } = await sb.functions.invoke('upload-complex-photo', {
+      body: { action: 'status' },
+    });
+    if (!error && data && data.ok) {
+      return {
+        ok: true,
+        configured: Boolean(data.configured),
+        adminConnected: Boolean(data.adminConnected),
+        adminDriveReady: Boolean(data.adminDriveReady),
+      };
+    }
+  } catch (err) {
+    console.warn('관리자 드라이브 상태 확인 오류:', err);
+  }
+  return { ok: false, configured: false, adminConnected: false, adminDriveReady: false };
+}
+
+/**
+ * 웹에서 선택한 이미지 파일을 관리자(Admin) 구글 드라이브에만 중앙 저장하고
+ * 공개 뷰어 권한 부여 후 map_complex_photos에 메타데이터 저장 → 로그인한 모든 계정에 즉시 공유!
+ * (개인 계정에서 업로드해도 관리자 구글 드라이브로 자동 저장되며, Supabase Storage 미사용)
  */
 export async function uploadComplexPhotoFiles({
   files,
@@ -160,6 +184,7 @@ export async function uploadComplexPhotoFiles({
   externalKey = null,
   caption = null,
   user = null,
+  isAdmin = false,
   onProgress = null,
 }) {
   const fileList = Array.from(files || []).filter(f => f && f.type && f.type.startsWith('image/'));
@@ -175,51 +200,90 @@ export async function uploadComplexPhotoFiles({
   const complexKey = normalizeComplexKey(complexName);
   if (!complexKey) throw new Error('단지명을 먼저 입력해 주세요.');
 
-  const gd = window.LuminosGDrive;
-  if (!gd) throw new Error('구글 드라이브 업로드 모듈이 로드되지 않았습니다.');
-
-  const tok = await gd.ensureToken(sb);
-  if (!tok) {
-    throw new Error('GDRIVE_NOT_CONNECTED');
-  }
+  const { data: { session } } = await sb.auth.getSession();
+  const jwt = session?.access_token;
+  if (!jwt) throw new Error('로그인이 필요합니다.');
 
   const inserted = [];
   let nonPublicCount = 0;
 
-  for (let i = 0; i < fileList.length; i++) {
-    const file = fileList[i];
-    if (onProgress) onProgress(i, fileList.length, file.name);
+  // 1순위: 서버 Edge Function (upload-complex-photo) → 무조건 관리자 구글 드라이브로 저장
+  const status = await checkAdminDriveUploadStatus();
+  if (status.adminDriveReady) {
+    for (let i = 0; i < fileList.length; i++) {
+      const file = fileList[i];
+      if (onProgress) onProgress(i, fileList.length, file.name);
 
-    const extMatch = String(file.name || '').match(/\.([a-zA-Z0-9]{2,5})$/);
-    const ext = extMatch ? extMatch[1].toLowerCase() : (file.type === 'image/png' ? 'png' : 'jpg');
-    const safePrefix = complexKey.slice(0, 24) || 'complex';
-    const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
-    const uploadName = `${safePrefix}_${mediaCode || 'common'}_${stamp}_${i + 1}.${ext}`;
+      const fd = new FormData();
+      fd.append('file', file, file.name);
+      fd.append('complexName', complexName);
+      if (mediaCode) fd.append('mediaCode', mediaCode);
+      if (externalKey) fd.append('externalKey', externalKey);
+      if (caption) fd.append('caption', caption);
+      fd.append('sortOrder', String(i));
 
-    const uploaded = await gd.uploadBlob(file, uploadName, 'AdMap_ComplexPhotos', {
-      token: tok,
-      makePublic: true,
-    });
-    if (!uploaded.isPublic) nonPublicCount += 1;
-
-    const row = {
-      complex_key: complexKey,
-      complex_name: complexName,
-      media_code: mediaCode || null,
-      external_key: externalKey || null,
-      drive_file_id: uploaded.fileId,
-      drive_url: uploaded.url,
-      caption: caption || null,
-      sort_order: i,
-      uploaded_by: user?.id || null,
-      uploaded_by_email: user?.email || null,
-    };
-
-    const { data, error } = await sb.from('map_complex_photos').insert(row).select().single();
-    if (error) throw error;
-    inserted.push(data);
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/upload-complex-photo`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${jwt}`,
+          apikey: SUPABASE_KEY,
+        },
+        body: fd,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) {
+        if (json.error === 'ADMIN_DRIVE_NOT_CONNECTED') {
+          throw new Error('ADMIN_DRIVE_NOT_CONNECTED');
+        }
+        throw new Error(json.message || json.error || `업로드 실패 (${res.status})`);
+      }
+      if (!json.isPublic) nonPublicCount += 1;
+      if (json.photo) inserted.push(json.photo);
+    }
+    if (onProgress) onProgress(fileList.length, fileList.length, '완료');
+    return { inserted, nonPublicCount, target: 'admin_gdrive' };
   }
 
-  if (onProgress) onProgress(fileList.length, fileList.length, '완료');
-  return { inserted, nonPublicCount };
+  // 2순위: 관리자 계정이 직접 브라우저에 Google Drive 토큰을 연결해 둔 경우에만 직접 업로드 허용
+  // (개인 일반 계정은 절대 본인 드라이브가 아닌 관리자 드라이브로만 저장되도록 차단!)
+  if (isAdmin && window.LuminosGDrive) {
+    const tok = await window.LuminosGDrive.ensureToken(sb);
+    if (tok) {
+      for (let i = 0; i < fileList.length; i++) {
+        const file = fileList[i];
+        if (onProgress) onProgress(i, fileList.length, file.name);
+
+        const extMatch = String(file.name || '').match(/\.([a-zA-Z0-9]{2,5})$/);
+        const ext = extMatch ? extMatch[1].toLowerCase() : (file.type === 'image/png' ? 'png' : 'jpg');
+        const safePrefix = complexKey.slice(0, 24) || 'complex';
+        const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
+        const uploadName = `${safePrefix}_${mediaCode || 'common'}_${stamp}_${i + 1}.${ext}`;
+
+        const uploaded = await window.LuminosGDrive.uploadBlob(file, uploadName, 'AdMap_ComplexPhotos', {
+          token: tok,
+          makePublic: true,
+        });
+        if (!uploaded.isPublic) nonPublicCount += 1;
+
+        const { data, error } = await sb.from('map_complex_photos').insert({
+          complex_key: complexKey,
+          complex_name: complexName,
+          media_code: mediaCode || null,
+          external_key: externalKey || null,
+          drive_file_id: uploaded.fileId,
+          drive_url: uploaded.url,
+          caption: caption || null,
+          sort_order: i,
+          uploaded_by: user?.id || null,
+          uploaded_by_email: user?.email || null,
+        }).select().single();
+        if (error) throw error;
+        inserted.push(data);
+      }
+      if (onProgress) onProgress(fileList.length, fileList.length, '완료');
+      return { inserted, nonPublicCount, target: 'admin_gdrive' };
+    }
+  }
+
+  throw new Error('ADMIN_DRIVE_NOT_CONNECTED');
 }
