@@ -6,7 +6,7 @@
   <title>애드맵 관리자 콘솔 (DB·엑셀 관리)</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
   <link rel="stylesheet" href="./css/common.css" />
-  <link rel="stylesheet" href="./css/admin.css" />
+  <link rel="stylesheet" href="./css/admin.css?v=20261231b" />
 </head>
 <body>
   <!-- 관리자 로그인 화면 (루미노미디어 CRM 통합 계정 연동) -->
@@ -297,27 +297,66 @@
           </div>
         </div>
 
-        <!-- 단건 / 다중 링크 등록 -->
+        <!-- 단건 / 다중 사진 등록 (웹 직접 업로드 → Google Drive 저장 / 또는 링크 등록) -->
         <div class="card">
-          <h3 class="card-title">1. 단지 설치 사진 등록 (1장 또는 여러 장)</h3>
-          <form id="photo-add-form" style="display:flex;flex-direction:column;gap:12px;">
-            <div class="form-grid">
-              <div>
-                <label class="field-label">단지명 검색 / 직접 입력 *</label>
-                <input type="text" id="ph-complex-name" class="input" list="ph-complex-datalist" required placeholder="예: 래미안원베일리, 디에이치퍼스티어아이파크" autocomplete="off" />
-                <datalist id="ph-complex-datalist"></datalist>
-                <div class="text-sm text-muted" style="margin-top:3px;">※ 띄어쓰기·접두사(`서울_`)·`_L`이 달라도 같은 단지로 자동 매칭됩니다.</div>
-              </div>
-              <div>
-                <label class="field-label">적용 매체 범위</label>
-                <select id="ph-media-scope" class="select"></select>
-              </div>
-              <div>
-                <label class="field-label">사진 설명 (선택)</label>
-                <input type="text" id="ph-caption" class="input" placeholder="예: 101동 엘리베이터 내부 설치" />
-              </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+            <h3 class="card-title" style="margin:0;">1. 단지 설치 사진 등록 (1장 또는 여러 장)</h3>
+            <div id="ph-gdrive-status-bar" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="badge badge-neutral" id="ph-gdrive-badge">구글 드라이브 연결 확인 중...</span>
+              <button type="button" class="btn btn-outline btn-xs" id="btn-ph-check-drive">🔄 연결 확인</button>
+              <a href="https://cheol7272.github.io/adflow-crm/#settings" target="_blank" rel="noopener" class="btn btn-outline btn-xs" id="btn-ph-connect-crm">CRM에서 연결 ↗</a>
+            </div>
+          </div>
+
+          <!-- 공통 입력: 단지명 / 매체 범위 / 설명 -->
+          <div class="form-grid" style="margin-bottom:12px;">
+            <div>
+              <label class="field-label">단지명 검색 / 직접 입력 *</label>
+              <input type="text" id="ph-complex-name" class="input" list="ph-complex-datalist" placeholder="예: 래미안원베일리, 디에이치퍼스티어아이파크" autocomplete="off" />
+              <datalist id="ph-complex-datalist"></datalist>
+              <div class="text-sm text-muted" style="margin-top:3px;">※ 띄어쓰기·접두사(`서울_`)·`_L`이 달라도 같은 단지로 자동 매칭됩니다.</div>
+            </div>
+            <div>
+              <label class="field-label">적용 매체 범위</label>
+              <select id="ph-media-scope" class="select"></select>
+            </div>
+            <div>
+              <label class="field-label">사진 설명 (선택)</label>
+              <input type="text" id="ph-caption" class="input" placeholder="예: 101동 엘리베이터 내부 설치" />
+            </div>
+          </div>
+
+          <!-- 등록 방식 탭 -->
+          <div style="display:flex;gap:6px;margin-bottom:12px;">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-ph-mode-upload">📤 웹에서 직접 사진 업로드 (Drive 저장)</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-ph-mode-link">🔗 구글 드라이브 링크로 등록</button>
+          </div>
+
+          <!-- 방식 A: 웹에서 직접 파일 업로드 (Google Drive에만 원본 저장) -->
+          <div id="ph-upload-panel">
+            <div class="photo-dropzone" id="ph-dropzone">
+              <input type="file" id="ph-file-input" accept="image/*" multiple class="hidden" />
+              <div style="font-size:28px;margin-bottom:6px;">📸</div>
+              <div style="font-weight:700;font-size:14px;color:var(--text);">여기에 사진을 끌어다 놓거나 클릭하여 선택하세요</div>
+              <div class="text-sm text-muted" style="margin-top:4px;">JPG · PNG · WEBP 등 이미지 파일 (파일당 최대 15MB · 여러 장 동시 업로드 가능)<br>원본은 <strong>구글 드라이브(AdMap_ComplexPhotos)에만 저장</strong>되며 DB에는 링크 정보만 보관됩니다.</div>
+              <button type="button" class="btn btn-outline btn-sm" style="margin-top:10px;" id="btn-ph-pick-files">파일 선택하기</button>
             </div>
 
+            <div id="ph-file-preview-grid" class="hidden" style="display:flex;gap:10px;flex-wrap:wrap;padding:12px;margin-top:10px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;"></div>
+
+            <div class="progress-wrap hidden" id="ph-upload-progress-wrap">
+              <div class="progress-track"><div class="progress-bar" id="ph-upload-progress-bar"></div></div>
+              <div class="progress-text"><span id="ph-upload-progress-msg">준비 중...</span><span id="ph-upload-progress-pct">0%</span></div>
+            </div>
+
+            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;">
+              <button type="button" class="btn btn-outline" id="btn-ph-clear-files">선택 초기화</button>
+              <button type="button" class="btn btn-primary" id="btn-ph-upload-save">📤 구글 드라이브에 업로드 & 저장</button>
+            </div>
+          </div>
+
+          <!-- 방식 B: 기존 구글 드라이브 공유 링크 등록 -->
+          <form id="photo-add-form" class="hidden" style="display:none;flex-direction:column;gap:12px;">
             <div>
               <label class="field-label">구글 드라이브 공유 링크 또는 파일 ID (여러 장이면 줄바꿈으로 입력) *</label>
               <textarea id="ph-drive-urls" class="textarea" rows="3" required placeholder="https://drive.google.com/file/d/1AbCdEf.../view?usp=sharing&#10;https://drive.google.com/file/d/1XyZ123.../view?usp=sharing"></textarea>
@@ -327,7 +366,7 @@
 
             <div style="display:flex;gap:8px;justify-content:flex-end;">
               <button type="button" class="btn btn-outline" id="btn-ph-preview">👁️ 미리보기</button>
-              <button type="submit" class="btn btn-primary" id="btn-ph-save">💾 설치 사진 저장</button>
+              <button type="submit" class="btn btn-primary" id="btn-ph-save">💾 설치 사진 링크 저장</button>
             </div>
           </form>
         </div>
@@ -539,6 +578,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script type="module" src="./js/admin.js?v=20261231a"></script>
+  <script src="./js/gdrive.js?v=20261231b"></script>
+  <script type="module" src="./js/admin.js?v=20261231b"></script>
 </body>
 </html>
