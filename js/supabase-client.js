@@ -18,6 +18,21 @@ export async function getCurrentUser() {
   return session?.user ?? null;
 }
 
+export async function fetchMyCrmProfile(userId = null) {
+  const uid = userId || (await getCurrentUser())?.id;
+  if (!uid) return null;
+  const { data, error } = await sb
+    .from('user_profiles')
+    .select('*')
+    .eq('user_id', uid)
+    .maybeSingle();
+  if (error) {
+    console.warn('CRM profile fetch error:', error);
+    return null;
+  }
+  return data || null;
+}
+
 export async function checkIsAdmin() {
   const user = await getCurrentUser();
   if (!user) return false;
