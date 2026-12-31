@@ -12,7 +12,7 @@ import {
   getInstallLocationForItem,
   saveComplexInstallLocation,
   uploadComplexPhotoFiles,
-} from './drive-photos.js?v=20261231c';
+} from './drive-photos.js?v=20261231d';
 import { openCrmQuoteModal } from './crm-quote.js?v=20261231a';
 
 const STORAGE_CART_KEY = 'admap_guest_cart_v1';
@@ -1095,6 +1095,14 @@ function buildDetailPhotoSection(item, photos) {
           <input type="file" id="qp-files" accept="image/*" multiple style="flex:1;min-width:180px;font-size:12px;" />
           <button type="button" class="btn btn-primary btn-sm" id="btn-qp-upload">업로드</button>
         </div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:11.5px;color:#166534;">
+          <label style="display:inline-flex;align-items:center;gap:4px;font-weight:700;cursor:pointer;">
+            <input type="checkbox" id="qp-opt-resize" checked /> ✨ 가로 1920px·품질 최적화
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:4px;font-weight:700;cursor:pointer;">
+            <input type="checkbox" id="qp-opt-enhance" checked /> ☀️ 밝기 자동 보정
+          </label>
+        </div>
         <div id="qp-upload-status" class="text-sm" style="display:none;color:#1e3a8a;font-size:11.5px;"></div>
       </div>
       <!-- 방식 2: 구글 드라이브 공유 링크 등록 (전 계정 공유) -->
@@ -1229,8 +1237,10 @@ function bindDetailPhotoEvents(item, photos) {
     btn.disabled = true;
     statusEl.style.display = 'block';
     statusEl.textContent = '구글 드라이브 연결 확인 중...';
+    const optimize = document.getElementById('qp-opt-resize')?.checked !== false;
+    const autoEnhance = document.getElementById('qp-opt-enhance')?.checked !== false;
     try {
-      const { inserted } = await uploadComplexPhotoFiles({
+      const { inserted, stats } = await uploadComplexPhotoFiles({
         files,
         complexName: item.name,
         mediaCode: scope === 'media' ? item.media_code : null,
@@ -1238,16 +1248,23 @@ function bindDetailPhotoEvents(item, photos) {
         caption,
         user: state.user,
         isAdmin: state.isAdmin,
+        optimize,
+        maxWidth: 1920,
+        autoEnhance,
         onProgress: (done, total, fname) => {
           statusEl.textContent = done < total
-            ? `관리자 구글 드라이브 업로드 중 (${done + 1}/${total}): ${fname}`
+            ? `처리 중 (${done + 1}/${total}): ${fname}`
             : `완료! ${total}장 등록됨 (모든 계정 공유)`;
         },
       });
       const photoRes = await fetchPhotoIndex();
       state.photoIndex = photoRes.index;
       renderSearchResultList(state.filteredItems);
-      showToast(`현장 사진 ${inserted.length}장이 관리자 구글 드라이브에 저장되어 모든 계정에 공유되었습니다!`, 'success', 4500);
+      const fmtMb = (b) => b >= 1024 * 1024 ? `${(b / (1024 * 1024)).toFixed(1)}MB` : `${Math.round(b / 1024)}KB`;
+      const optNote = stats?.optimized && stats.totalOrigBytes > 0
+        ? ` (${fmtMb(stats.totalOrigBytes)}→${fmtMb(stats.totalOutBytes)}, 1920px${stats.enhancedCount ? `·밝기보정 ${stats.enhancedCount}장` : ''})`
+        : '';
+      showToast(`현장 사진 ${inserted.length}장이 관리자 구글 드라이브에 저장되었습니다!${optNote}`, 'success', 5500);
       openDetailModal(item);
     } catch (err) {
       if (err.message === 'ADMIN_DRIVE_NOT_CONNECTED' || err.message === 'GDRIVE_NOT_CONNECTED') {
